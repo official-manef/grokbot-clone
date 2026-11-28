@@ -369,25 +369,55 @@ that each pay a TS compile. On this 16-core box under load ~150 the default self
 17 of 192 cases failed at ~96s, every one a probe timeout, zero assertion failures. The
 first mitigation was 4, which was not enough — see below.
 
-**Four was still a mitigation; two is the working number.** Measured 2026-11-28 with a
-deliberate 14-process spin load on 16 cores:
+**Four was still a mitigation; two is the cap now.** Measured 2026-11-28 with a deliberate
+14-process spin load on 16 cores:
 
 | concurrency | load at start | result | wall |
 |---|---|---|---|
 | 2 | 181 | **252/252 pass** | 94s |
 | 4 | 45 | **245/252, 7 fail** | 352s |
 
-Four failed at *lower* load, and every failure was again a probe timeout in a different
-file (`workos-auth`, `x-search`, `web-search`, `staff-only`) with zero assertion failures.
-So the cap was never about wall time — four probe children plus the agent processes
-sharing the box outrun the 60s per-probe timeout, and a timeout reads as an assertion
-failure. If a probe test ever reports a timeout, read the message: it says whether the
-child was *killed* (the box was too loaded) or crashed (a real failure). Before blaming a
-change, check `/proc/loadavg` and re-run the named file by itself — each of those files
-passes alone.
+**Four failing at load 45 did not reproduce**, and that matters more than the table did.
+Re-measured 2026-11-28 on the same box at load 32 rising to 45 with the same deliberate
+load: `--test-concurrency=4` → **252/252 pass in 103s**, zero timeouts. So four is not
+broken at that load; it is *close to* the cliff, and which side it lands on depends on
+what else the box is doing (the earlier run shared the box with two `opencode acp`
+agents). One sample on either side of a threshold is not a law, and the table above was
+written as if it were.
 
-This matters beyond CI: three auditor threads died on failures of exactly this shape, and
-the T3 watchdog could not see them because a stalled run has no `completed_at`.
+Two stays because it has headroom rather than because four is measurably wrong. Neither
+number fixes the actual defect, which was in the message: a probe killed at its timeout
+reached the test callback as `Command failed: node --import tsx …` — byte-identical to a
+crash. See the next paragraph.
+
+**Every probe file now names a starving child separately from a crash.** Fifteen of the
+seventeen files that spawn a `node --import tsx` child rendered `err` as
+`Command failed: …`, so a box too loaded to boot tsx produced a red test with zero
+assertion failures — the exact shape of all 17 "failures" recorded above, and of three
+auditor threads. It is now one helper, `server/test/_probe-failure.mjs`:
+
+```
+probe killed at its 60s timeout (machine too loaded to boot tsx), not a failed assertion
+--- stdout tail ---
+--- stderr tail ---
+```
+
+`server/test/probe-failure.test.mjs` drives it with a real child that really is killed
+(`execFile(…, {timeout: 150})` → `err.killed === true`), so it cannot pass by restating
+the message; the second case proves a crashed child keeps its own reason and its stderr
+tail. Measured red against the old path: the raw `err.message` for a killed child contains
+`Command failed`, which the first case refuses. `shell-description.test.mjs` had its own
+copy of this sentence; it now calls the same helper.
+
+With the message fixed, `--test-concurrency` is a performance knob again instead of a
+correctness one. Before blaming a change for a probe timeout, check `/proc/loadavg` and
+re-run the named file by itself — each of those files passes alone.
+
+It earned its keep on the first full run after the change: at load 120 on 16 cores,
+`npm test` reported 253/254 with `workos-auth.test.mjs` red and the message
+`probe killed at its 60s timeout (machine too loaded to boot tsx), not a failed
+assertion`; the same file alone at the same load is 9/9 in 4.9s. Before this, that line
+read `Command failed: node --import tsx …` and looked exactly like a regression.
 
 **The "host has 0 docker images" claim in the previous version of this file was wrong.**
 The daemon works, 26 images were present, and `docker build -t grokbot-desktop:latest
