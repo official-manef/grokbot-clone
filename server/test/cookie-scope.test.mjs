@@ -15,6 +15,7 @@ import test from 'node:test';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { probeFailure } from './_probe-failure.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const envModule = path.join(here, '../src/env.ts');
@@ -23,9 +24,13 @@ const envModule = path.join(here, '../src/env.ts');
 function resolve(env) {
   // env.ts writes its boot notes to stdout, so a marker keeps the JSON unambiguous.
   const script = `const m = await import(${JSON.stringify(envModule)}); console.log('@@ENV@@' + JSON.stringify({ sameSite: m.env.cookieSameSite, embed: m.env.embedAllowedOrigins }));`;
-  return new Promise((resolvePromise) => {
+  return new Promise((resolvePromise, rejectPromise) => {
     execFile(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { env: { ...process.env, ...env }, timeout: 30_000 },
-      (err, stdout, stderr) => resolvePromise({ code: err?.code ?? 0, stdout, stderr }));
+      (err, stdout, stderr) => {
+        // A tsx child killed at its timeout must not read as "code 0 vs 1"; see AGENTS.md.
+        if (err?.killed) return rejectPromise(probeFailure(err, stdout, stderr, 30_000));
+        resolvePromise({ code: err?.code ?? 0, stdout, stderr });
+      });
   });
 }
 

@@ -21,6 +21,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { probeFailure } from './_probe-failure.mjs';
 
 const run = promisify(execFile);
 const root = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
@@ -28,11 +29,17 @@ const read = (p) => readFileSync(path.join(root, p), 'utf8');
 
 /** Ask a fresh process which tools this configuration offers. */
 async function toolsFor(env) {
-  const { stdout } = await run(
-    path.join(root, 'node_modules/.bin/tsx'),
-    [path.join(root, 'server/test/_tools-probe.mjs'), 'tools', '{}'],
-    { cwd: root, env: { ...process.env, ...env, DB_PATH: '/tmp/grokbot-gating-test.db' }, timeout: 120_000 },
-  );
+  let stdout;
+  try {
+    ({ stdout } = await run(
+      path.join(root, 'node_modules/.bin/tsx'),
+      [path.join(root, 'server/test/_tools-probe.mjs'), 'tools', '{}'],
+      { cwd: root, env: { ...process.env, ...env, DB_PATH: '/tmp/grokbot-gating-test.db' }, timeout: 120_000 },
+    ));
+  } catch (err) {
+    // A tsx child killed at its timeout must not read like a crash; see AGENTS.md.
+    throw probeFailure(err, err.stdout, err.stderr, 120_000);
+  }
   const marked = stdout.split('\n').find((l) => l.includes('@@PROBE@@'));
   assert.ok(marked, `probe printed no result; got: ${stdout.slice(-300)}`);
   return JSON.parse(marked.slice(marked.indexOf('@@PROBE@@') + 9)).names;
