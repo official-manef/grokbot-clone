@@ -27,6 +27,7 @@ import { mkdtempSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { probeFailure } from './_probe-failure.mjs';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -37,11 +38,17 @@ const tsx = path.join(root, 'node_modules/.bin/tsx');
 /** Ask a fresh process what `policyFor` decides for each case. */
 async function decide(cases, { seed } = {}) {
   const dbPath = path.join(mkdtempSync(path.join(os.tmpdir(), 'hq-policy-')), 'test.db');
-  const { stdout } = await run(tsx, [probe, 'policy', JSON.stringify({ cases, seed })], {
-    cwd: root,
-    env: { ...process.env, DB_PATH: dbPath, SESSION_SECRET: 'test-secret-not-a-real-one' },
-    timeout: 120_000,
-  });
+  let stdout;
+  try {
+    ({ stdout } = await run(tsx, [probe, 'policy', JSON.stringify({ cases, seed })], {
+      cwd: root,
+      env: { ...process.env, DB_PATH: dbPath, SESSION_SECRET: 'test-secret-not-a-real-one' },
+      timeout: 120_000,
+    }));
+  } catch (err) {
+    // A tsx child killed at its timeout must not read like a crash; see AGENTS.md.
+    throw probeFailure(err, err.stdout, err.stderr, 120_000);
+  }
   const line = stdout.split('\n').find((l) => l.startsWith('@@PROBE@@'));
   assert.ok(line, `probe printed no result. stdout:\n${stdout}`);
   const parsed = JSON.parse(line.slice('@@PROBE@@'.length));

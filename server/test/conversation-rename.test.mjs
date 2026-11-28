@@ -25,6 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { probeFailure } from './_probe-failure.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const probe = path.join(here, '_conversation-rename-probe.mjs');
@@ -67,6 +68,8 @@ function probeOnce() {
         maxBuffer: 4 * 1024 * 1024,
       },
       (error, stdout, stderr) => {
+        // A tsx child killed at its timeout must not read like a crash; see AGENTS.md.
+        if (error?.killed) return reject(probeFailure(error, stdout, stderr, 120_000));
         const marked = stdout.split('\n').find((l) => l.startsWith('@@PROBE@@'));
         if (!marked) return reject(new Error(`probe printed no result\nstdout: ${stdout.slice(-800)}\nstderr: ${stderr.slice(-800)}\n${error ?? ''}`));
         try {

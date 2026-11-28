@@ -413,6 +413,27 @@ With the message fixed, `--test-concurrency` is a performance knob again instead
 correctness one. Before blaming a change for a probe timeout, check `/proc/loadavg` and
 re-run the named file by itself — each of those files passes alone.
 
+**#46 wired fifteen of the seventeen files that spawn a child, and the other two were the
+ones that hid it best.** A third sweep found four that still could not tell a killed
+`tsx` child from a crash, because the fix had been applied per call site and none of them
+looked like the fifteen:
+
+| file | what a killed child read as |
+|---|---|
+| `conversation-rename.test.mjs` | `probe printed no result` — the branch tests `!marked`, so a killed child fell through to "no result" |
+| `cookie-scope.test.mjs` | `err?.code ?? 0` → the case failed on `code !== 0`, and the message was the *assertion*, not the timeout |
+| `gating.test.mjs` | `promisify(execFile)` in `toolsFor`, no catch at all: `Command failed: …` verbatim |
+| `approvals-policy.test.mjs` | same, in `decide` |
+
+None of the four was visible to a `execFile(` grep: two call it through `execFile(process.execPath…)`,
+two through `promisify(execFile)`. That is why the sweep is now a test rather than a
+paragraph — `probe-failure.test.mjs` scans `server/test/*.mjs` for a `node:child_process`
+import and requires the helper, so a new probe file cannot be born with the old message.
+Verified red: reverting the four reports all four by name.
+
+Gates on this change: `typecheck` 0, `npm test` **255 pass / 0 fail**, `build` 0,
+`node scripts/mobile-suites.mjs` all suites passed.
+
 It earned its keep on the first full run after the change: at load 120 on 16 cores,
 `npm test` reported 253/254 with `workos-auth.test.mjs` red and the message
 `probe killed at its 60s timeout (machine too loaded to boot tsx), not a failed

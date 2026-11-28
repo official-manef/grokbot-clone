@@ -14,8 +14,13 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { probeFailure } from './_probe-failure.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 /** Run a child that outlives its budget, so `execFile` really kills it. */
 const killOne = (timeout) =>
@@ -42,4 +47,29 @@ test('a crashed child keeps its own reason', () => {
   assert.match(message, /Command failed/);
   assert.match(message, /SyntaxError: unexpected token/, 'the tail must carry what the child said');
   assert.doesNotMatch(message, /too loaded/);
+});
+
+test('every file that spawns a child reports through the helper', () => {
+  // #46 wired fifteen of them and left four behind (gating, approvals-policy,
+  // conversation-rename, cookie-scope) — each still rendered a killed tsx child as a
+  // crash or as a wrong `code`, which is the failure this helper exists to remove.
+  // A one-off sweep does not stay swept, so the sweep is the assertion.
+  const files = fs.readdirSync(here).filter((f) => f.endsWith('.mjs') && f !== '_probe-failure.mjs');
+  const missing = files.filter((f) => {
+    const src = fs.readFileSync(path.join(here, f), 'utf8');
+    // Any import of the child_process module is a spawn, whether called directly or
+    // through `promisify(execFile)` — the two that slipped past the first sweep did it
+    // exactly that way, and a regex on call sites cannot see them.
+    const spawns = /from 'node:child_process'/.test(src);
+    return spawns && !src.includes(`from './_probe-failure.mjs'`);
+  });
+
+  assert.deepEqual(
+    missing,
+    [],
+    'these spawn a child but cannot tell a killed one from a crash; import ' +
+      '`probeFailure` from ./_probe-failure.mjs and use it in the error branch:\n' +
+      missing.join('\n'),
+  );
+  assert.ok(files.length > 10, 'the scan must have seen the test directory, not an empty list');
 });
