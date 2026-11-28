@@ -44,6 +44,24 @@ both the socket and the public hostname: `/api/auth/nothing-here` → `404 appli
 `/api/apps/callback` with the `<img onerror>` slug carries `slug:""` and a pinned origin
 instead of the payload.
 
+**Then the script's step 1 turned out to be backing up the wrong file.** Two defects, both
+of the class this repo keeps finding — asserting a fact it never measured:
+
+| defect | what it actually did |
+|---|---|
+| hardcoded `data/grokbot.db` | the service runs with `--env-file=../.env.production`, whose `DB_PATH` is `~/.local/share/grokbot/grokbot.db`. On the laptop those two files held **different** bot counts (5 vs 4), so the copy was of a file the app never opens |
+| read counts back from the **source** handle | the numbers are identical whether the backup succeeded, wrote half a file, or was empty — so "verified" verified nothing |
+
+Both are fixed: `DB_PATH` is resolved the way `server/src/env.ts:183` resolves it (env, then
+`.env.production`, then the repo default), the log names the file it read, and the counts are
+read from a fresh handle on the **copy**. A missing database now stops the deploy instead of
+producing an empty backup. `ENV_FILE` and `--backup-only` exist so a test can drive step 1 in
+isolation without touching the real secrets file.
+
+`server/test/deploy-laptop-backup.test.mjs` (5 cases, **all 5 red** against the old script)
+builds real SQLite files with known contents and runs the real script. Verified by
+`git checkout scripts/deploy-laptop.sh` → 5 fail, restore → 5 pass.
+
 ## 2026-11-29: the CSRF gate refused every non-browser client the repo ships
 
 The gate added on 2026-11-16 required `Origin` on **every** unsafe request. A browser
