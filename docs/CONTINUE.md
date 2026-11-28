@@ -192,9 +192,21 @@ $ DB_PATH=/tmp/x.db PORT=8899 node server/dist/index.js &
 /                           200 text/html     <!doctype html>…
 ```
 
-Still open, unchanged by this: neither host serves this build. Both answer `200
-text/html` for `/api/auth/nothing-here` today, so the deploy in the paragraph below is
-what closes it.
+**Closed on both hosts, measured 2026-11-28 20:05 WIB.** This paragraph used to say
+"neither host serves this build; both answer `200 text/html` for
+`/api/auth/nothing-here` today". That was true when written and stopped being true when
+each host was rebuilt and restarted, so the claim was replaced rather than kept:
+
+```
+$ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' localhost:8790/api/auth/nothing-here
+404 application/json                       # laptop, process started 19:22:31, NRestarts=0
+$ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://grok.antinrml.com/api/auth/nothing-here
+404 application/json                       # VPS
+```
+
+Both also answer `404 application/json` for the removed `/api/auth/google/callback`, and
+both `/api/apps/callback` responses carry `slug:""` with a pinned origin. Do not
+re-assert "both hosts are stale" from this file: ask each host.
 
 Gates: `typecheck` 0, `npm test` 238/238 (235 before, +3 here), `build` 0.
 
@@ -296,16 +308,26 @@ npm run build && systemctl --user restart grokbot-clone.service
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8790/api/auth/google/callback   # 404 on a current build (see the 2026-11-29 section)
 ```
 
-That restart was **not** done in this session: it is a production deploy on a hostname
-other people may be using, so it needs an explicit go-ahead. As of 2026-11-29 the laptop
-is also stale again, in the same narrow way: `npm run build` at 05:23 produced a
-`server/dist` that answers `404 application/json` for an unknown `/api/*` path, while the
-process started at 00:17 still answers `200 text/html` to
-`curl localhost:8790/api/auth/nothing-here`. Verified by running the built artifact on a
-spare port, not by inference. Both hosts need the same restart; neither is
-self-updating.
+That restart **has since happened** on both hosts, so the paragraph above is history rather
+than state. What it is still right about is the mechanism: neither host self-updates. A
+`npm run build` without a restart leaves the process older than its own dist, and a restart
+without a build serves the old dist. Measured on the laptop 2026-11-28 20:05 WIB:
 
-### The XSS fix is on `main`, only the VPS lacks it
+```
+$ ls -l --time-style=+%F\ %T server/dist/index.js     # 2026-11-28 15:27:42
+$ systemctl --user show grokbot-clone.service -p ActiveEnterTimestamp -p NRestarts
+ActiveEnterTimestamp=Sat 2026-11-28 19:22:31 WIB
+NRestarts=0
+$ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' localhost:8790/api/auth/nothing-here
+404 application/json
+```
+
+The process is newer than the dist, and `server/src` has not changed since the commit that
+dist was built from, so the thing serving `:8790` is current. The VPS reports the same
+answer on its own hostname. Check both with the two commands above instead of trusting
+this paragraph — it has been wrong in both directions.
+
+### The XSS fix is on `main`, and it took a deploy to get it onto both hosts
 
 `2e06960` closes the reflected XSS on `/api/apps/callback` (upstream `d382bc4`, which
 this fork's history predated). Measured 2026-11-27 15:57 against both live hostnames, not
@@ -800,9 +822,13 @@ sub-apps. Confirmed red on the old code (`302 !== 404`) and green after. Full ga
 `2e06960` + this change: `typecheck` 0, `npm test` 197/197, `build` 0,
 `node scripts/mobile-suites.mjs` green.
 
-Remaining known holes are the ones already recorded above, none of them new: the VPS
-`prod` worktree trails `main`, and both hosts mount `/auth/google/callback` until they
-are rebuilt (harmless while `COMPOSIO_API_KEY` is unset — see the check below).
+Remaining known holes are the ones already recorded above, none of them new. One claim that
+used to sit here has expired: this said both hosts still mount `/auth/google/callback`
+until rebuilt, and neither does — both answer `404 application/json` (measured 2026-11-28
+20:05 WIB), because each host was rebuilt after that sentence was written. The other half
+held when re-checked: the VPS `prod` worktree still trails `manef/main` with no commits of
+its own, so a fast-forward is still safe. Ask that worktree for the distance instead of
+reading a number here.
 
 The audit's LOW/MEDIUM "docs describe files deleted in `011649d`" item is **closed**
 (2026-11-28), but the item as written was mis-scoped, and one doc claim I nearly
