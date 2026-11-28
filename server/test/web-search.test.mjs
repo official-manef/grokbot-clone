@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { probeFailure } from './_probe-failure.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const probe = path.join(here, '_tools-probe.mjs');
@@ -46,9 +47,9 @@ function run(kind, args, env) {
         timeout: 60_000,
       },
       (err, stdout, stderr) => {
-        if (err && !stdout) return reject(new Error(`${err.message}\n${stderr}`));
+        if (err && !stdout) return reject(probeFailure(err, stdout, stderr, 60000));
         const line = stdout.split('\n').reverse().find((l) => l.startsWith('@@PROBE@@'));
-        if (!line) return reject(new Error(`no probe payload in: ${stdout}\n${stderr}`));
+        if (!line) return reject(probeFailure(err, stdout, stderr, 60000));
         try { resolve(JSON.parse(line.slice('@@PROBE@@'.length))); } catch { reject(new Error(`bad probe output: ${line}\n${stderr}`)); }
       },
     );

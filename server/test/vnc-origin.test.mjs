@@ -20,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { probeFailure } from './_probe-failure.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(here);
@@ -45,9 +46,9 @@ function upgrade(origin) {
         timeout: 90_000,
       },
       (err, stdout, stderr) => {
-        if (err && !stdout) return reject(new Error(`${err.message}\n${stderr}`));
+        if (err && !stdout) return reject(probeFailure(err, stdout, stderr, 90000));
         const line = stdout.split('\n').find((l) => l.startsWith('@@PROBE@@'));
-        if (!line) return reject(new Error(`no probe output\n${stdout}\n${stderr}`));
+        if (!line) return reject(probeFailure(err, stdout, stderr, 90000));
         resolve(JSON.parse(line.slice('@@PROBE@@'.length)));
       },
     );

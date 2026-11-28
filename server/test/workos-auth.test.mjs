@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { probeFailure } from './_probe-failure.mjs';
 
 process.env.SESSION_SECRET ??= 'test-secret';
 process.env.XAI_API_KEY ??= 'test-key';
@@ -155,9 +156,9 @@ function startRoute(vars) {
         timeout: 60_000,
       },
       (err, stdout, stderr) => {
-        if (err) return reject(new Error(`${err.message}\n${stderr}`));
+        if (err) return reject(probeFailure(err, stdout, stderr, 60000));
         const line = stdout.split('\n').find((l) => l.startsWith('@@PROBE@@'));
-        if (!line) return reject(new Error(`no probe output\n${stdout}\n${stderr}`));
+        if (!line) return reject(probeFailure(err, stdout, stderr, 60000));
         resolve(JSON.parse(line.slice('@@PROBE@@'.length)));
       },
     );

@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { probeFailure } from './_probe-failure.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -42,10 +43,10 @@ function inFreshDb(body) {
         fs.rmSync(`${dbPath}-wal`, { force: true });
         fs.rmSync(`${dbPath}-shm`, { force: true });
         if (err && !stdout.includes('@@SCHEMA@@')) {
-          return reject(new Error(`${err.killed ? 'killed at timeout' : err.message}\n${stdout.slice(0, 400)}\n${stderr}`));
+          return reject(probeFailure(err, stdout, stderr, 60000));
         }
         const line = stdout.split('\n').find((l) => l.startsWith('@@SCHEMA@@'));
-        if (!line) return reject(new Error(`no probe output: ${stdout.slice(0, 400)}\n${stderr}`));
+        if (!line) return reject(probeFailure(err, stdout, stderr, 60000));
         resolve(JSON.parse(line.slice('@@SCHEMA@@'.length)));
       });
   });

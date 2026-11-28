@@ -42,7 +42,9 @@ runs them as their own step.
   the assertion back: does it run the decision, or restate it?
 - A probe test spawns `node --import tsx` per case, so each child pays a compile. Keep
   `--test-concurrency` bounded; at 192 cases × one child each, defaulting to CPU count
-  starves the box and every probe reports a timeout instead of a result.
+  starves the box and every probe reports a timeout instead of a result. Report that
+  failure through `server/test/_probe-failure.mjs`, never as a bare
+  `Command failed: …` — a killed child and a crash must not read the same.
 - `--sandbox workspace-write` kills MCP on the Codex provider; profiles need
   `danger-full-access`. Not this repo's code, but it bites when driving it.
 - Work happens ONLY in `projects/<repo>/.worktrees/<branch>/`. `projects/<repo>/`
