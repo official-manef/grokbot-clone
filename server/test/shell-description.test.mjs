@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { probeFailure } from './_probe-failure.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const probe = path.join(here, '_tools-probe.mjs');
@@ -35,15 +36,10 @@ function run(kind, args, extraEnv) {
     execFile(process.execPath, ['--import', 'tsx', probe, kind, JSON.stringify(args)], { env: { ...env, DB_PATH: db, ...extraEnv }, timeout: 60_000 },
       (err, stdout, stderr) => {
         const line = stdout.split('\n').find((l) => l.startsWith('@@PROBE@@'));
-        if (!line) {
-          // Say WHICH failure it was. A killed probe means the box was too loaded to
-          // boot tsx; a crashed one prints its own reason. "no probe output" alone
-          // sent two sessions hunting a code bug that did not exist.
-          const why = err?.killed
-            ? `probe killed at its 60s timeout (machine too loaded to boot tsx)`
-            : err?.message ?? 'probe printed nothing';
-          return reject(new Error(`${why}\n${stdout.slice(0, 400)}\n${stderr}`));
-        }
+        // "no probe output" alone sent two sessions hunting a code bug that did not
+        // exist. `probeFailure` names a killed child (box too loaded) apart from a
+        // crash, the same sentence every other probe file now uses.
+        if (!line) return reject(probeFailure(err, stdout, stderr, 60_000));
         resolve(JSON.parse(line.slice('@@PROBE@@'.length)));
       });
   });

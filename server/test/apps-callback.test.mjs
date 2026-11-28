@@ -20,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { probeFailure } from './_probe-failure.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const probe = path.join(here, '_apps-callback-probe.mjs');
@@ -46,9 +47,9 @@ function run(slug, status = 'ok') {
         timeout: 60_000,
       },
       (err, stdout, stderr) => {
-        if (err) return reject(new Error(`${err.message}\n${stdout}\n${stderr}`));
+        if (err) return reject(probeFailure(err, stdout, stderr, 60000));
         const line = stdout.split('\n').find((l) => l.startsWith('@@PROBE@@'));
-        if (!line) return reject(new Error(`no probe output\n${stdout}\n${stderr}`));
+        if (!line) return reject(probeFailure(err, stdout, stderr, 60000));
         resolve(JSON.parse(line.slice('@@PROBE@@'.length)));
       },
     );
