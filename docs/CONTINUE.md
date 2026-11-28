@@ -367,7 +367,7 @@ re-run on 2026-11-27 — treat it as inherited, not measured.
 --test` defaults to CPU count, and each of the 24 files forks `node --import tsx` children
 that each pay a TS compile. On this 16-core box under load ~150 the default self-starved:
 17 of 192 cases failed at ~96s, every one a probe timeout, zero assertion failures. The
-first mitigation was 4, which was not enough — see below.
+first mitigation was 4; the number is now 2, for the reason below.
 
 **Four was still a mitigation; two is the cap now.** Measured 2026-11-28 with a deliberate
 14-process spin load on 16 cores:
@@ -378,12 +378,12 @@ first mitigation was 4, which was not enough — see below.
 | 4 | 45 | **245/252, 7 fail** | 352s |
 
 **Four failing at load 45 did not reproduce**, and that matters more than the table did.
-Re-measured 2026-11-28 on the same box at load 32 rising to 45 with the same deliberate
-load: `--test-concurrency=4` → **252/252 pass in 103s**, zero timeouts. So four is not
-broken at that load; it is *close to* the cliff, and which side it lands on depends on
-what else the box is doing (the earlier run shared the box with two `opencode acp`
-agents). One sample on either side of a threshold is not a law, and the table above was
-written as if it were.
+Re-measured on the same box at load 32 rising to 45 with the same deliberate load:
+`--test-concurrency=4` → **252/252 pass in 103s**, zero timeouts. So four is not broken
+at that load; it is *close to* the cliff, and which side it lands on depends on what else
+the box is doing (the earlier run shared the box with two `opencode acp` agents). One
+sample on either side of a threshold is not a law, and the table above was written as if
+it were.
 
 Two stays because it has headroom rather than because four is measurably wrong. Neither
 number fixes the actual defect, which was in the message: a probe killed at its timeout
@@ -737,9 +737,10 @@ Both "failed" threads in this project died the same way, and neither was a code 
   assertions.
 
 The substance it had reached is now merged as PR #10 (`7165c2a`):
-`npm test` runs `--test-concurrency=4`, `shell-description.test.mjs` distinguishes a
-killed probe from a crashed one, and `AGENTS.md` / `GEMINI.md` / the `mso.md` ignore
-rule are tracked instead of living untracked in one worktree.
+`npm test` bounds `--test-concurrency` (4, later 2 — see the 2026-11-28 section),
+`shell-description.test.mjs` distinguishes a killed probe from a crashed one (now
+`_probe-failure.mjs`, every probe file), and `AGENTS.md` / `GEMINI.md` / the `mso.md`
+ignore rule are tracked instead of living untracked in one worktree.
 
 Verified on this laptop 2026-11-27: `npm test` 192 pass / 0 fail in 24s at load ~33,
 `npm run typecheck` and `npm run build` exit 0, and CI `success` on `7165c2a`
