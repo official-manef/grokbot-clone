@@ -115,3 +115,34 @@ test('the handoff does not hardcode counts that only get larger', () => {
       'give the counting command instead:\n' + offenders.join('\n'),
   );
 });
+
+test('the handoff reads the served bundle hash instead of naming one', () => {
+  // The same rot, third costume. `docs/CONTINUE.md` proved the phone-overlay fix was live
+  // with `grep -o 767px web/dist/assets/index-DG9myLKb.js`, and that claim was right — but
+  // the next build replaced the hash, so the command in the doc answered "No such file or
+  // directory". A Vite asset hash is a build output, not a constant: it changes every
+  // build, so a literal one is wrong as soon as the next deploy lands.
+  //
+  // The fix is to derive the name from what the server actually serves. This test refuses
+  // a literal hash used as a path, and allows one quoted as a historical measurement
+  // ("this paragraph named `index-j_S061_x.js`…"), because that is evidence about the past.
+  const doc = read('docs/CONTINUE.md');
+  const narrative = /\b(named|used to|was|were|said|earlier|previous|old)\b/i;
+
+  const offenders = [];
+  for (const [i, line] of doc.split('\n').entries()) {
+    const m = line.match(/web\/dist\/assets\/index-[A-Za-z0-9_-]{4,}\.js/);
+    if (!m) continue;
+    // A path built from a variable (`web/dist/$served`) has no literal hash to match.
+    if (narrative.test(line)) continue;
+    offenders.push(`${i + 1}: ${line.trim()}`);
+  }
+
+  assert.deepEqual(
+    offenders,
+    [],
+    'a Vite bundle hash is a build output; read it from the served index.html ' +
+      '(`grep -o "assets/index-[A-Za-z0-9_-]*\\.js"`) instead of hardcoding it:\n' +
+      offenders.join('\n'),
+  );
+});

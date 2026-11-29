@@ -290,7 +290,7 @@ to; being behind it is expected and not drift.
 | where | unit | worktree | port | hostname | build |
 |---|---|---|---|---|---|
 | this laptop (WSL) | `grokbot-clone.service` | `projects/manef/grokbot-clone` itself, on `main` | `8790` | `grok.rahmanef.com` via `~/.cloudflared/config.yml` | `web/dist` and `server/dist` are rebuilt from `main` by `npm run build`; the **service is not restarted automatically**, so the running process can be older than the build. Check both instead of trusting this cell: `ls -l --time-style=+%F\ %T server/dist/index.js` vs `systemctl --user show grokbot-clone.service -p ActiveEnterTimestamp`. On 2026-11-29 the dist was 05:23 and the process had been up since 00:17, so the live laptop answered `200 text/html` for an unknown `/api/*` path that the built code answers `404 application/json` |
-| VPS `antinrml` | `grokbot.service` | `/home/antinrml/projects/grokbot-clone/.worktrees/prod` | `4000` | `grok.antinrml.com` | `ea59800` since 2026-11-28 13:31 (fast-forward from `cc6a22b`, DB backed up first), `DESKTOP_MODE=mso`, `SESSION_COOKIE_SAMESITE=none`, `EMBED_ALLOWED_ORIGINS=https://mso.antinrml.com`. The SHA here goes stale: ask `git log --oneline -1` in that worktree |
+| VPS `antinrml` | `grokbot.service` | `/home/antinrml/projects/grokbot-clone/.worktrees/prod` | `4000` | `grok.antinrml.com` | `DESKTOP_MODE=mso`, `SESSION_COOKIE_SAMESITE=none`, `EMBED_ALLOWED_ORIGINS=https://mso.antinrml.com`. Do not record a SHA here: it described `ea59800` until 2026-11-30, when the worktree had already moved to `cb1a1c8` with everything built and restarted. Ask `git log --oneline -1` in that worktree |
 
 Older text in this file said "`.worktrees/prod` … `grokbot.service` … port 4000 behind
 Traefik at `grok.antinrml.com`" as if that were the only deployment; it is only the VPS
@@ -302,11 +302,19 @@ Traefik.
 it was. Measured 2026-11-27 15:56 against the running process (`pid 1040`, started 15:02:19):
 
 ```bash
-curl -s localhost:8790/ | grep -o 'assets/index-[A-Za-z0-9_-]*\.js'   # index-DG9myLKb.js
-grep -o 767px web/dist/assets/index-DG9myLKb.js | wc -l               # 2
+# Name the bundle from what is served, never from a hash written here: the hash changes on
+# every build, so a literal one is wrong as soon as the next deploy lands.
+served=$(curl -s localhost:8790/ | grep -o 'assets/index-[A-Za-z0-9_-]*\.js')
+echo "$served"                       # index-ntJa3nsy.js on 2026-11-30
+grep -o 767px "web/dist/$served" | wc -l                              # 2
 curl -s "localhost:8790/api/apps/callback?slug=gmail" | grep -o 'postMessage([^)]*'
 # postMessage({"type":"grokbot-connected","slug":"gmail","ok":true},"https://grok.rahmanef.com"
 ```
+
+The hash in that comment is a measurement on one day, not a constant. This paragraph named
+`index-DG9myLKb.js` and the build that followed replaced it, so `grep web/dist/assets/index-
+DG9myLKb.js` answered "No such file or directory" while the two `767px` above still held —
+the claim was right and the command that proves it had rotted.
 
 Two `767px` in the bundle that is actually served, and the `postMessage` target is the
 app origin rather than `'*'`. So the 2026-11-26 phone-overlay fixes and the `2e06960` XSS
@@ -865,9 +873,12 @@ Remaining known holes are the ones already recorded above, none of them new. One
 used to sit here has expired: this said both hosts still mount `/auth/google/callback`
 until rebuilt, and neither does — both answer `404 application/json` (measured 2026-11-28
 20:05 WIB), because each host was rebuilt after that sentence was written. The other half
-held when re-checked: the VPS `prod` worktree still trails `manef/main` with no commits of
-its own, so a fast-forward is still safe. Ask that worktree for the distance instead of
-reading a number here.
+expired too: this said the VPS `prod` worktree still trails `manef/main` with no commits of
+its own, and it no longer trails — re-measured 2026-11-30, `.worktrees/prod` sits at
+`cb1a1c8` with 0 commits of its own and 0 behind, having been rebuilt and restarted on
+2026-11-28 13:31. A fast-forward is still safe there for the reason it always was (no
+commits of its own); what changed is that there is nothing left to fast-forward. Ask that
+worktree for the distance instead of reading a number here.
 
 The audit's LOW/MEDIUM "docs describe files deleted in `011649d`" item is **closed**
 (2026-11-28), but the item as written was mis-scoped, and one doc claim I nearly
