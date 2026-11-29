@@ -11,7 +11,7 @@
  *   PREVIEW=http://127.0.0.1:5199 node web/mobile-defaults.test.mjs
  */
 import { chromium } from 'playwright';
-import { gotoApp, reloadApp } from './app-ready.mjs';
+import { gotoApp, reloadApp, shot, signInDev } from './app-ready.mjs';
 
 const BASE = process.env.PREVIEW ?? 'http://127.0.0.1:5199';
 const EMAIL = process.env.PREVIEW_EMAIL ?? 'artist@antinrml.com';
@@ -24,24 +24,7 @@ const check = (name, ok, detail = '') => {
 
 const browser = await chromium.launch();
 
-async function signInOnce() {
-  const ctx = await browser.newContext();
-  const page = await ctx.newPage();
-  await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-  const status = await page.evaluate(async (email) => {
-    const r = await fetch('/api/auth/dev', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    return r.status;
-  }, EMAIL);
-  const cookies = await ctx.cookies();
-  await ctx.close();
-  return { status, cookies };
-}
-
-const session = await signInOnce();
+const session = await signInDev(browser, BASE, EMAIL);
 check('dev sign-in reaches a session', session.status === 200, `status ${session.status}`);
 if (session.status !== 200) { await browser.close(); process.exit(1); }
 
@@ -83,7 +66,7 @@ const panels = (page) => page.evaluate(() => {
     return c ? { l: Math.round(c.left), w: Math.round(c.width), minW: getComputedStyle(document.querySelector('.chat')).minWidth } : null;
   });
   check('desktop: chat keeps its 424px minimum', geo?.minW === '424px', JSON.stringify(geo));
-  await page.screenshot({ path: '/tmp/opencode/preview/defaults-desktop.png' });
+  await shot(page, '/tmp/opencode/preview/defaults-desktop.png');
   await context.close();
 }
 
