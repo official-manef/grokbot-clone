@@ -481,7 +481,8 @@ assertion failures — the exact shape of all 17 "failures" recorded above, and 
 auditor threads. It is now one helper, `server/test/_probe-failure.mjs`:
 
 ```
-probe killed at its 60s timeout (machine too loaded to boot tsx), not a failed assertion
+probe killed at its 60s timeout, not a failed assertion
+(load1=243.40 on 16 cpus at failure time)
 --- stdout tail ---
 --- stderr tail ---
 ```
@@ -494,8 +495,31 @@ tail. Measured red against the old path: the raw `err.message` for a killed chil
 copy of this sentence; it now calls the same helper.
 
 With the message fixed, `--test-concurrency` is a performance knob again instead of a
-correctness one. Before blaming a change for a probe timeout, check `/proc/loadavg` and
-re-run the named file by itself — each of those files passes alone.
+correctness one.
+
+**"Each of those files passes alone" was one more claim nobody measured, and it is false.**
+Measured 2026-11-30 at load1 **243** on this 16-core box, `x-search.test.mjs` by itself —
+one file, no concurrency to blame — burned **3m03s** and still lost two cases to killed
+probes. So a 60s per-case budget is not safe on a loaded box even with serial execution,
+and "just run it alone" is not a fix.
+
+The message also said `(machine too loaded to boot tsx)` while showing no evidence for it.
+It now prints the reading that made the claim:
+
+```
+probe killed at its 60s timeout, not a failed assertion
+(load1=243.40 on 16 cpus at failure time)
+```
+
+`probe-failure.test.mjs` asserts that number is this machine's — the core count is read at
+failure time, so a hardcoded sentence cannot match it. Red against the old helper: the
+first case reports `the killed-probe message must report the measured load`.
+
+What that does **not** fix: the budget itself. `x-search.test.mjs` is still red at load 243,
+and the honest reading is "this box cannot run the suite right now", not "this change
+broke something". A higher budget is the obvious lever and is not applied here, because
+the right number depends on how loaded a box is allowed to be and that is a call about CI
+capacity, not a code fix.
 
 **#46 wired fifteen of the seventeen files that spawn a child, and the other two were the
 ones that hid it best.** A third sweep found four that still could not tell a killed

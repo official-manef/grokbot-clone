@@ -15,6 +15,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
@@ -39,6 +40,19 @@ test('a killed child is reported as a timeout, not as a crash', async () => {
   assert.match(message, /not a failed assertion/);
   // The distinction is the whole point: an operator must not read this as a red test.
   assert.doesNotMatch(message, /Command failed/);
+});
+
+test('the load in the message came from this box, not from a literal', async () => {
+  const { err, stdout, stderr } = await killOne(150);
+  const message = probeFailure(err, stdout, stderr, 60_000).message;
+
+  // "machine too loaded" used to be asserted with nothing behind it. The core count is
+  // read at failure time, so a hardcoded sentence cannot match it on a differently sized
+  // machine — that is what makes this a check of the code and not of the wording.
+  const m = message.match(/load1=(\d+\.\d+) on (\d+) cpus/);
+  assert.ok(m, `the killed-probe message must report the measured load, got:\n${message}`);
+  assert.equal(Number(m[2]), os.cpus().length, 'the cpu count must be this machine’s');
+  assert.ok(Number(m[1]) > 0, 'load1 must be a real reading, not a placeholder');
 });
 
 test('a crashed child keeps its own reason', () => {
