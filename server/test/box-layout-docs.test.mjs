@@ -108,7 +108,7 @@ test('the handoff does not hardcode counts that only get larger', () => {
     // was being read, and the safe form is the `rev-list --count` that produced it.
     // Past tense is evidence of a measurement, not a claim about now — lines that say
     // "was 12 commits behind at `df1e3bb`" or `said "15 behind"` are history and stay.
-    const narrative = /\b(was|were|said|had reached|went from|became|used to)\b/i;
+    const narrative = /\b(was|were|said|had reached|went from|became|used to|having been|re-?measured)\b/i;
     const distance = new RegExp(`\\b(${counted})\\s+(?:commits?\\s+)?(?:ahead|behind)\\b`, 'i');
     if (m.test(t) || (distance.test(t) && !narrative.test(t))) offenders.push(`${i + 1}: ${t}`);
   }
