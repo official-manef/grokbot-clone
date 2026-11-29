@@ -113,9 +113,15 @@ export function listRows(botId: string, opts: { beforeSeq?: number; limit?: numb
   if (opts.afterRev !== undefined) {
     return (db.prepare('SELECT * FROM rows WHERE bot_id=? AND generation=? AND updated_seq>? ORDER BY seq ASC').all(botId, gen, opts.afterRev) as any[]).map(toRow);
   }
-  const limit = Math.min(opts.limit ?? 200, 500);
-  const rows = (opts.beforeSeq
-    ? db.prepare('SELECT * FROM rows WHERE bot_id=? AND generation=? AND seq<? ORDER BY seq DESC LIMIT ?').all(botId, gen, opts.beforeSeq, limit)
+  const asked = Math.trunc(Number(opts.limit ?? 200));
+  // SQLite reads a negative LIMIT as "no limit" and binds NaN/Infinity as a datatype
+  // error, so an unreadable page size must not reach the statement. `listRows` is also
+  // called directly (not only through HTTP), so the guard lives here rather than only
+  // in the route; `routes.ts` has `boundedLimit` for the same reason at the edge.
+  const limit = Number.isFinite(asked) && asked > 0 ? Math.min(asked, 500) : 200;
+  const beforeSeq = Number.isFinite(opts.beforeSeq) && (opts.beforeSeq as number) > 0 ? opts.beforeSeq : undefined;
+  const rows = (beforeSeq
+    ? db.prepare('SELECT * FROM rows WHERE bot_id=? AND generation=? AND seq<? ORDER BY seq DESC LIMIT ?').all(botId, gen, beforeSeq, limit)
     : db.prepare('SELECT * FROM rows WHERE bot_id=? AND generation=? ORDER BY seq DESC LIMIT ?').all(botId, gen, limit)) as any[];
   return rows.reverse().map(toRow);
 }

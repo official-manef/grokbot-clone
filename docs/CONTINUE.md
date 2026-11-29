@@ -3,6 +3,42 @@
 Written at the end of a long session so the next one starts informed rather than
 re-deriving context. Every claim below was verified, not remembered.
 
+## 2026-11-30: `?limit=` was a 500 and a cap bypass, from one raw `Number(query)`
+
+`GET /api/bots/:id/rows` handed `Number(c.req.query('limit'))` straight to SQLite as a
+bind parameter. Measured against `createApp()` (the composition `index.ts` serves), with
+620 rows in the table:
+
+| query | before | why |
+|---|---|---|
+| `?limit=abc` | **500** `datatype mismatch` | `Number('abc')` is `NaN`, which SQLite cannot bind as a `LIMIT` |
+| `?limit=1e999` | **500** same | `Infinity`, same reason |
+| `?limit=-1` | **all 620 rows** | SQLite reads a negative `LIMIT` as *no limit*, so the documented 500 cap did not apply |
+| `?limit=99999` | 500 rows | the cap, working |
+| `?beforeSeq=abc` | **200 with 0 rows** | `seq < NaN` matches nothing, and an empty conversation reads as data loss |
+
+Nothing upstream of the route validated it: Hono's query accessor is a string read, and
+`error-handler.ts` correctly turned the `SqliteError` into a generic 500, so the bug
+looked like a server crash rather than a bad query string.
+
+`/api/apps` had the same raw `Number` one screen down, where `items.slice(0, NaN)` is
+`[]` — a typo answered an empty app catalog instead of the default page.
+
+Fixed at both ends, because the store is also called directly and not only through HTTP:
+`boundedLimit(raw, fallback, max)` in `routes.ts` is the edge, and `listRows` in
+`store.ts` refuses a non-positive or non-finite page size on its own (and ignores an
+unreadable `beforeSeq` instead of matching nothing). `server/test/rows-limit.test.mjs`
+(5 cases) mounts `createApp()` and, for the SQL half, seeds more rows than the cap, so
+`?limit=-1` returning "everything" is visible rather than asserted as prose. Cases 1 and
+2 were **red** before the fix; the `beforeSeq` and `/api/apps` cases are new coverage of
+the same shape.
+
+Generalisation worth keeping: this is the third defect on this file of the form "a
+number parsed at the edge, never checked, and the platform's behaviour for the bad value
+is not the safe one" (see the off-by-one budgets above). `Number(query)` is not a
+validator, and SQLite's negative-`LIMIT` rule turns a wrong number into a *larger* answer
+rather than an error.
+
 ## 2026-11-28: the laptop was down for 90 minutes, because a deploy is four commands
 
 `grok.rahmanef.com` answered `502` from 13:46 to 15:16 today. Not a code defect and not
