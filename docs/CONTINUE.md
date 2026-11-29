@@ -1201,9 +1201,14 @@ no `node_modules`, so a gate reported a missing module instead of a result. `npm
 turns those into measurements. It is not a repo fix either — but it is why the same tree that
 "failed" there passes here.
 
-Gates measured on this box, not inherited: `typecheck` 0, `npm test` **252 pass / 0 fail**
-(the one case that skips does so only when there is no local Composio catalog, and this box
-has one), `build` 0, `node scripts/mobile-suites.mjs` 25/25 + 58/58 + 10/10.
+Gates measured on this box, not inherited: `typecheck` 0, `npm test` **252 pass / 0 fail**,
+`build` 0, `node scripts/mobile-suites.mjs` 25/25 + 58/58 + 10/10.
+
+That test number is only meaningful with the box's load next to it, and the section above
+already covers how to read a probe timeout — a killed child is not a failed assertion. On
+this pass the box carried a 15-min load average of 185 from ten parallel lanes, so the
+252 was measured at `--test-concurrency=1`; the default `-c 4` measured 244/252 under the
+same load with a different set of 60 s probe timeouts each run.
 
 Nothing about the three threads needed a code change in this session. What did need one was
 the guard on this file:
