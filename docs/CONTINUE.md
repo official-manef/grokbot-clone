@@ -64,7 +64,7 @@ Deploy is what closes it:
 ```bash
 cd /home/rahman/projects/manef/grokbot-clone
 npm run build && systemctl --user restart grokbot-clone.service
-curl -s -o /dev/null -w '%{http_code}\n' localhost:8790/api/auth/google/callback   # 401 after
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8790/api/auth/google/callback   # 404 after (see the note below on 401 vs 404)
 ```
 
 That restart was **not** done in this session: it is a production deploy on a hostname
@@ -494,15 +494,30 @@ in `findOrCreateUser` still refuses a non-staff address first, so nothing else c
 
 | before | after |
 |---|---|
-| `GET /api/auth/google/callback?attempt=…&connected_account_id=…` → `302` and a session | no handler: the request falls through to the 401 wall |
+| `GET /api/auth/google/callback?attempt=…&connected_account_id=…` → `302` and a session | no handler: the request falls through to the 404 catch-all below the auth wall |
 | `googleProfile()` reachable from a route | gone with the route |
 | `deleteConnection()` kept only for that route | gone |
 
 `staff-only.test.mjs` proves it by running the request: a mounted `/auth/*` route
-answers `302 ?login=failed`, so the `401` can only come from the catch-all below the
-auth wall. Confirmed red on the old code (`302 !== 401`) and green after. Full gates on
+answers `302 ?login=failed`, so a `404` can only come from the catch-all below the
+auth wall. Confirmed red on the old code (`302 !== 404`) and green after. Full gates on
 `2e06960` + this change: `typecheck` 0, `npm test` 197/197, `build` 0,
 `node scripts/mobile-suites.mjs` green.
+
+**401 → 404 (2026-11-29).** This section said `401` when it was first written, and so
+did the probe that backs it: `_staff-signin-probe.mjs` mounted `api` **bare**, so the
+request reached the auth wall under a path (`/api/auth/google/callback`) that the wall
+bypasses for `/api/auth/*` only in the real app, where the prefix is mounted. Driving
+`http://localhost:8799/api/auth/google/callback` against a real `src/index.ts` answers
+`404 {"error":"not found"}` with `content-type: application/json`; a `401` was an
+artifact of the probe's own mount, and the assertion passed for a reason that does not
+exist in production. Two fixes, both in this branch: `index.ts` now registers
+`app.all('/api/*', … 404)` before the SPA fallback (without it an unknown API path
+answered `200 text/html`, so a removed route looked alive and `req()` threw a JSON
+parse error instead of seeing a 404), and the probe mounts `/api` plus that fallback the
+way `index.ts` does. `server/test/api-404.test.mjs` reads `index.ts` — not a rebuilt
+copy — so deleting that line fails the suite instead of leaving the probe green.
+
 
 Remaining known holes are the ones already recorded above, none of them new: the VPS
 `prod` worktree trails `main`, and both hosts mount `/auth/google/callback` until they
@@ -523,7 +538,9 @@ The audit's LOW/MEDIUM "docs describe files deleted in `011649d`" item is **clos
   was built 14:24:49, `d1963b1` merged 15:18, and the built tree still proves it —
   `server/dist/routes.js:272` mounts `/auth/google/callback` while `server/src/routes.ts:284`
   says it is gone, and `curl https://grok.rahmanef.com/api/auth/google/callback` → `302`
-  against the `401` a current build would give. Do not "fix" that sentence.
+  against the `404` a current build gives (it was written as `401`; see the 401 → 404 note
+  above — the number was the probe's own mount, not the server's answer). Do not "fix" the
+  staleness sentence itself; only the code it predicts was wrong.
 
 A path sweep of README, AGENTS, GEMINI and `docs/*.md` still lists paths, but every
 remaining hit is legitimate: another repo's files (`config.yaml`, `hermes_cli/auth.py`,
@@ -636,7 +653,7 @@ What it was chasing is now closed honestly:
 |---|---|
 | "docs describe files deleted in `011649d`" | `011649d` deleted **nothing** — 1 add, 16 modifies. The premise was false. |
 | `AGENTS.md` names `adapters/mso.ts` and `adapters/orgo.ts` | only `adapters/docker.ts` exists; the other two backends are `server/src/mso.ts` / `orgo.ts`, siblings in `box.ts`'s dispatch table |
-| "the laptop's build is stale" | **true, and left alone** — `server/dist` 14:24:49 predates `d1963b1` (15:18), `server/dist/routes.js:272` still mounts the removed route, live `302` vs the `401` a current build gives |
+| "the laptop's build is stale" | **true, and left alone** — `server/dist` 14:24:49 predates `d1963b1` (15:18), `server/dist/routes.js:272` still mounts the removed route, live `302` vs the `404` a current build gives |
 
 `server/test/box-layout-docs.test.mjs` (3 cases) now reads the adapters directory,
 `box.ts`'s imports and the adapter's exported `createDockerBoxRuntime`, so the doc and

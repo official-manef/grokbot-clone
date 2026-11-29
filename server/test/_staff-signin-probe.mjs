@@ -15,6 +15,20 @@ const spec = JSON.parse(process.argv[2] ?? '{}');
 
 const { api } = await import('../src/routes.ts');
 const { db } = await import('../src/db.ts');
+const { Hono } = await import('hono');
+
+// Mounted exactly as `index.ts` mounts it, with the same SPA fallback behind it.
+// Driving `api` bare is not the app the tests are about: `/api` is where the prefix
+// lives, and without the fallback an unknown path answers 404 for a reason that does
+// not exist in production. That mismatch is how a removed route once passed a test
+// while the served build answered `200 text/html` for it.
+//
+// Not mounted: the CSRF gate `index.ts` puts in front of `/api/*`. Every POST below
+// would then need an `Origin`, and that gate has its own file (`origin-check.test.mjs`).
+const app = new Hono();
+app.route('/api', api);
+app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
+app.get('*', (c) => c.html('<!doctype html><html>spa</html>'));
 
 // index.ts does this before serving; `createBot` counts agents with the `kind` and
 // `hidden` columns these migrations add, so a probe without them is not the app.
@@ -39,7 +53,10 @@ for (const action of spec.actions ?? []) {
   if (action.ownerKey) headers.authorization = `Bearer ${ownerKey()}`;
   const init = { method: action.method ?? 'GET', headers };
   if (action.body !== undefined) init.body = JSON.stringify(action.body);
-  const res = await api.request(action.path, init);
+  // The action paths are written without the `/api` prefix the app mounts under, so the
+  // probe adds it rather than every call site repeating it.
+  const mounted = action.path.startsWith('/api/') ? action.path : '/api' + action.path;
+  const res = await app.request('http://localhost' + mounted, init);
   let body = null;
   try { body = await res.clone().json(); } catch { /* not JSON */ }
   results.push({

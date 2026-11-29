@@ -97,6 +97,18 @@ app.route('/api/checkins', checkinsApi);
 app.route('/api/rooms', roomsApi);
 app.route('/api', api);
 app.route('/api', configApi);
+/**
+ * An unmatched `/api/*` path is not a page.
+ *
+ * Without this the SPA fallback below answers `200 text/html` for every unknown API
+ * path, because Hono carries on past a sub-app that matched nothing. Three things went
+ * wrong with that, all measured: a client's `req()` tries `res.json()` on `index.html`
+ * and throws a parse error instead of reporting a 404; a removed route
+ * (`/api/auth/google/callback`) still answers 200, so "does the route exist?" cannot be
+ * answered from outside; and a test asserting 404-or-401 could pass while the deployed
+ * server returned a page. Registered before the static handler so it wins.
+ */
+app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 
 // Serve the built web app in production.
 const webDist = path.resolve(new URL('.', import.meta.url).pathname, '../../web/dist');
