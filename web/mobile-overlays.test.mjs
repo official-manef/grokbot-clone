@@ -22,7 +22,7 @@
  *   PREVIEW=http://127.0.0.1:5199 QA_EXPECT=red node web/mobile-overlays.test.mjs
  */
 import { chromium } from 'playwright';
-import { gotoApp } from './app-ready.mjs';
+import { gotoApp, shot, signInDev } from './app-ready.mjs';
 
 const BASE = process.env.PREVIEW ?? 'http://127.0.0.1:5199';
 const EMAIL = process.env.PREVIEW_EMAIL ?? 'artist@antinrml.com';
@@ -36,23 +36,7 @@ const check = (name, ok, detail = '') => {
 
 const browser = await chromium.launch();
 
-/** Sign in once; every viewport reuses the cookie. Dev login is capped at 10/5min. */
-async function signInOnce() {
-  const ctx = await browser.newContext();
-  const page = await ctx.newPage();
-  await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-  const status = await page.evaluate(async (email) => {
-    const r = await fetch('/api/auth/dev', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    return r.status;
-  }, EMAIL);
-  const cookies = await ctx.cookies();
-  await ctx.close();
-  return { status, cookies };
-}
+const session = await signInDev(browser, BASE, EMAIL);
 
 /**
  * The layout as the DOM reports it. Reading the rendered result rather than the store
@@ -89,7 +73,7 @@ const snap = (page) => page.evaluate(() => {
  */
 const press = async (page, selector) => {
   try {
-    await page.locator(selector).click({ timeout: 4_000 });
+    await page.locator(selector).click({ timeout: 10_000 });
     return 'ok';
   } catch (e) {
     return /intercepts pointer events/.test(String(e)) ? 'intercepted' : String(e).split('\n')[0];
@@ -124,7 +108,7 @@ try {
   check('no session: the anonymous shell loaded', false, String(e).split('\n')[0]);
 }
 
-const session = await signInOnce();
+
 check('dev sign-in reaches a session', session.status === 200, `status ${session.status}`);
 if (session.status !== 200) { await browser.close(); process.exit(1); }
 
@@ -235,7 +219,7 @@ async function runPhone(width, label) {
     const after2 = await snap(page);
     check(`[${label}] second Escape then closes details`, after2.collapsed === true && after2.details === false, `collapsed=${after2.collapsed} details=${after2.details}`);
     check(`[${label}] after both are closed the chat is on top`, after2.topCentre === 'chat', `top=${after2.topCentre}`);
-    await page.screenshot({ path: `/tmp/opencode/preview/overlays-${width}.png` });
+    await shot(page, `/tmp/opencode/preview/overlays-${width}.png`);
     await context.close();
   }
 

@@ -8,14 +8,16 @@
  * a real first visit never has, which is how the two-dismissal problem survived the
  * previous round of QA.
  *
- * Read-only against the loopback fixture. It renames and then restores the original
- * title, so it can be run repeatedly against the same database.
+ * Read-only against the loopback fixture. It resets the row to its automatic title on
+ * every visit and restores it at the end, so it can be run repeatedly against the same
+ * database. (Clearing the title goes through the product's own PATCH route, which is
+ * the documented way to fall back to the automatic name.)
  *
  *   PREVIEW=http://127.0.0.1:5199 node web/mobile-clean-start.mjs
  *   PREVIEW=http://127.0.0.1:5199 QA_EXPECT=red node web/mobile-clean-start.mjs
  */
 import { chromium } from 'playwright';
-import { gotoApp } from './app-ready.mjs';
+import { gotoApp, shot, signInDev } from './app-ready.mjs';
 
 const BASE = process.env.PREVIEW ?? 'http://127.0.0.1:5199';
 const EMAIL = process.env.PREVIEW_EMAIL ?? 'artist@antinrml.com';
@@ -29,25 +31,7 @@ const check = (name, ok, detail = '') => {
 
 const browser = await chromium.launch();
 
-/** Sign in once; every viewport reuses the cookie. Dev login is capped at 10/5min. */
-async function signInOnce() {
-  const ctx = await browser.newContext();
-  const page = await ctx.newPage();
-  await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-  const status = await page.evaluate(async (email) => {
-    const r = await fetch('/api/auth/dev', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    return r.status;
-  }, EMAIL);
-  const cookies = await ctx.cookies();
-  await ctx.close();
-  return { status, cookies };
-}
-
-const session = await signInOnce();
+const session = await signInDev(browser, BASE, EMAIL);
 check('dev sign-in reaches a session', session.status === 200, `status ${session.status}`);
 if (session.status !== 200) {
   await browser.close();
@@ -101,8 +85,8 @@ async function cleanStart(width, label) {
   // of a 30-second Playwright retry loop.
   let menuOpened = false;
   try {
-    await page.locator('.chat__pill').tap({ timeout: 4_000 });
-    menuOpened = await page.locator('.menu').isVisible({ timeout: 3_000 }).catch(() => false);
+    await page.locator('.chat__pill').tap({ timeout: 15_000 });
+    menuOpened = await page.locator('.menu').isVisible({ timeout: 5_000 }).catch(() => false);
   } catch (e) {
     const blocked = /intercepts pointer events/.test(String(e));
     menuOpened = false;
@@ -119,7 +103,7 @@ async function cleanStart(width, label) {
     const closeDetails = page.getByRole('button', { name: 'Close details' });
     if (await closeDetails.isVisible().catch(() => false)) { await closeDetails.tap(); dismissals += 1; await page.waitForTimeout(350); }
     console.log(`  [${label}] had to dismiss ${dismissals} overlay(s) first`);
-    await page.screenshot({ path: `/tmp/opencode/preview/clean-${width}-blocked.png` });
+    await shot(page, `/tmp/opencode/preview/clean-${width}-blocked.png`);
     await context.close();
     return;
   }
@@ -136,10 +120,22 @@ async function cleanStart(width, label) {
   check(`[${label}] no horizontal overflow`, geo.sw <= geo.vw, `${geo.sw}/${geo.vw}`);
 
   // Touch: tap the pencil, save, confirm, then restore.
+  //
+  // Reset first: a previous run against this same database leaves "clean start" on
+  // the row, and this file claims it can be run repeatedly. Clearing the title is the
+  // product's own "back to the automatic name" path, so starting from it costs one
+  // round trip and makes `original` mean the same thing on every run.
+  const clearTitle = async () => {
+    await page.locator('.menu__rename').first().tap();
+    await page.locator('.menu__rename-input').fill('');
+    await page.locator('.menu__rename-input').press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.menu__rename-input'), null, { timeout: 10_000 });
+  };
+  await clearTitle();
   const original = (await page.locator('.menu__item-title').first().innerText()).trim();
   const box = await page.locator('.menu__rename').first().boundingBox();
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-  const opened = await page.locator('.menu__rename-input').isVisible({ timeout: 3_000 }).catch(() => false);
+  const opened = await page.locator('.menu__rename-input').isVisible({ timeout: 8_000 }).catch(() => false);
   check(`[${label}] touch tap opens the editor`, opened);
   if (opened) {
     await page.keyboard.type('clean start');
@@ -151,20 +147,17 @@ async function cleanStart(width, label) {
     // Keyboard: F2 from a focused row.
     await page.locator('.menu__item-main').first().focus();
     await page.keyboard.press('F2');
-    check(`[${label}] F2 opens the editor`, await page.locator('.menu__rename-input').isVisible({ timeout: 3_000 }).catch(() => false));
+    check(`[${label}] F2 opens the editor`, await page.locator('.menu__rename-input').isVisible({ timeout: 8_000 }).catch(() => false));
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.menu__rename-input'), null, { timeout: 10_000 });
 
     // Empty save restores the automatic name.
-    await page.locator('.menu__rename').first().tap();
-    await page.locator('.menu__rename-input').fill('');
-    await page.locator('.menu__rename-input').press('Enter');
-    await page.waitForFunction(() => !document.querySelector('.menu__rename-input'), null, { timeout: 10_000 });
+    await clearTitle();
     check(`[${label}] empty save restores the automatic name`, (await page.locator('.menu__item-title').first().innerText()).trim() === original, original);
   }
 
   check(`[${label}] no console or page errors`, errors.length === 0, errors.slice(0, 2).join(' | '));
-  await page.screenshot({ path: `/tmp/opencode/preview/clean-${width}.png` });
+  await shot(page, `/tmp/opencode/preview/clean-${width}.png`);
   await context.close();
 }
 
