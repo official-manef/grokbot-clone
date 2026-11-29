@@ -50,6 +50,19 @@ export function jsonForScript(value: unknown): string {
 class UserError extends Error {}
 
 /**
+ * A page size from a query string, bounded.
+ *
+ * `Number('abc')` is NaN and `Number('1e999')` is Infinity; bound into SQLite both are a
+ * datatype error (500) and into `Array.slice` they are 0 items. A negative number is the
+ * worse case in SQL: SQLite reads a negative `LIMIT` as "no limit", so `?limit=-1` served
+ * the whole table past the documented cap. Anything unreadable gets the default.
+ */
+export function boundedLimit(raw: string | undefined, fallback: number, max: number): number {
+  const n = Math.trunc(Number(raw ?? fallback));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, max) : fallback;
+}
+
+/**
  * A ceiling on the endpoints that run before a session exists. Each bucket is
  * per client, so one noisy address cannot lock everyone else out.
  *
@@ -548,12 +561,13 @@ api.post('/bots/:id/read', (c) => {
 api.get('/bots/:id/rows', (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
-  const beforeSeq = c.req.query('beforeSeq') ? Number(c.req.query('beforeSeq')) : undefined;
+  const beforeSeqRaw = Number(c.req.query('beforeSeq'));
+  const beforeSeq = Number.isFinite(beforeSeqRaw) && beforeSeqRaw > 0 ? beforeSeqRaw : undefined;
   // `generation` lets the conversation list open a past chat. It is bounded to what
   // this bot actually has, so naming a generation cannot read another bot's rows.
   const asked = c.req.query('generation') ? Number(c.req.query('generation')) : undefined;
   const generation = asked !== undefined && conversationGenerations(b.id).includes(asked) ? asked : b.generation;
-  return c.json({ generation, rows: listRows(b.id, { beforeSeq, generation, limit: Number(c.req.query('limit') ?? 200) }) });
+  return c.json({ generation, rows: listRows(b.id, { beforeSeq, generation, limit: boundedLimit(c.req.query('limit'), 200, 500) }) });
 });
 
 /**
@@ -803,7 +817,7 @@ api.get('/apps', async (c) => {
   if (category) items = items.filter((t) => t.categories.some((x) => x.toLowerCase() === category.toLowerCase()));
   const categories = [...new Set(all.flatMap((t) => t.categories))].sort();
   const connectedApps = all.filter((t) => connected.has(t.slug)).map((t) => ({ ...t, connected: true }));
-  return c.json({ apps: items.slice(0, Number(c.req.query('limit') ?? 120)), connected: [...connected], connectedApps, categories, total: items.length });
+  return c.json({ apps: items.slice(0, boundedLimit(c.req.query('limit'), 120, 500)), connected: [...connected], connectedApps, categories, total: items.length });
 });
 
 api.post('/apps/:slug/connect', async (c) => {
