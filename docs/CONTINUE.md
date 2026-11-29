@@ -1177,9 +1177,23 @@ no `node_modules`, so a gate reported a missing module instead of a result. `npm
 turns those into measurements. It is not a repo fix either — but it is why the same tree that
 "failed" there passes here.
 
-Gates measured on this box, not inherited: `typecheck` 0, `npm test` **252 pass / 0 fail**
-(the one case that skips does so only when there is no local Composio catalog, and this box
-has one), `build` 0, `node scripts/mobile-suites.mjs` 25/25 + 58/58 + 10/10.
+Gates measured on this box, not inherited: `typecheck` 0, `npm test` **252 pass / 0 fail**,
+`build` 0, `node scripts/mobile-suites.mjs` 25/25 + 58/58 + 10/10.
+
+⚠️ That `npm test` number needs its concurrency stated, or it is the same lie this section is
+about. The suite default is `--test-concurrency=4`, and the probe cases spawn a `node
+--import tsx` child each with a **60 s** timeout. Ten parallel lanes drove this box to a 15-min
+load average of 185; at `-c 4` the suite went **244/252** with every red being a 60 s probe
+timeout on a *different* test each run. The same tree at `-c 1` is **252/252**. So:
+
+```bash
+node --import tsx --test --test-concurrency=1 server/test/*.test.mjs   # 252/252
+npm test                                                              # flakes when loaded
+```
+
+A red from `npm test` under load is not a code result — re-run the named file alone before
+believing it. `llm-capability.test.mjs` at `-c 1` and alone went 6/9 → 9/9 on the unchanged
+tree, which is the whole demonstration.
 
 Nothing about the three threads needed a code change in this session. What did need one was
 the guard on this file:

@@ -91,9 +91,14 @@ test('the handoff does not hardcode counts that only get larger', () => {
   const counted = `${spelled}|\\d+`;
 
   const offenders = [];
+  let inFence = false;
   for (const [i, line] of doc.split('\n').entries()) {
     const t = line.trim();
-    if (t.startsWith('`') || t.startsWith('$')) continue; // command output
+    // Only fenced blocks and shell prompts are exempt. A bare backtick at the start of a
+    // prose line is an inline code span, not command output — "`prod` sits 39 behind `main`"
+    // is exactly the claim this test exists to refuse.
+    if (t.startsWith('```')) { inFence = !inFence; continue; }
+    if (inFence || t.startsWith('$')) continue;
     // Narration about how a number changed is evidence and stays true; a count asserted
     // as the current state is what rots.
     if (/went from|became|used to|was wrong|had gone/i.test(t)) continue;
