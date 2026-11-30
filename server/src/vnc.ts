@@ -169,26 +169,40 @@ export function attachVncRelay(server: Server) {
   const ownOrigins = new Set(parseOrigins([env.appUrl, env.serverUrl, ...env.embedAllowedOrigins].join(',')));
 
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
-    const url = new URL(req.url ?? '/', 'http://x');
-    const m = url.pathname.match(/^\/api\/bots\/([^/]+)\/screen$/);
+    // A throw inside an `upgrade` listener is an uncaughtException, and any peer can send
+    // one: `GET //[::1 HTTP/1.1` makes `new URL` throw before a byte of auth is checked.
+    // That would take the whole process down, so every refusal here is a reply-and-destroy
+    // and never a throw.
+    socket.on('error', () => { /* peer gone; nothing left to report to */ });
+    const refuse = (line: string) => {
+      try { socket.write(line); } catch { /* already gone */ }
+      socket.destroy();
+    };
+    let url: URL;
+    let m: RegExpMatchArray | null;
+    try {
+      url = new URL(req.url ?? '/', 'http://x');
+      m = url.pathname.match(/^\/api\/bots\/([^/]+)\/screen$/);
+    } catch {
+      refuse('HTTP/1.1 400 Bad Request\r\n\r\n');
+      return;
+    }
     if (!m) return; // not ours
     // Browsers always send Origin on a WebSocket upgrade. Absence means a non-browser
     // client, which cannot borrow a cookie from someone's session anyway.
     const origin = req.headers.origin;
-    if (origin && !ownOrigins.has(origin)) {
-      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
-      socket.destroy();
-      return;
-    }
+    if (origin && !ownOrigins.has(origin)) return refuse('HTTP/1.1 403 Forbidden\r\n\r\n');
     const user = userFromCookieHeader(req.headers.cookie);
     const bot = user ? (db.prepare('SELECT * FROM bots WHERE id=? AND user_id=?').get(m[1], user.id) as any) : null;
-    if (!user || !bot) {
-      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-      socket.destroy();
-      return;
-    }
+    if (!user || !bot) return refuse('HTTP/1.1 401 Unauthorized\r\n\r\n');
     const mode = url.searchParams.get('mode') === 'control' ? 'control' : 'watch';
-    wss.handleUpgrade(req, socket, head, (client) => relay(client, user.id, bot.id, mode));
+    // `handleUpgrade` throws on headers it cannot parse (a missing `Sec-WebSocket-Key`);
+    // a peer sends those as easily as a bad URL.
+    try {
+      wss.handleUpgrade(req, socket, head, (client) => relay(client, user.id, bot.id, mode));
+    } catch {
+      refuse('HTTP/1.1 400 Bad Request\r\n\r\n');
+    }
   });
 }
 
