@@ -1,3 +1,8 @@
+# `node_modules/` (with the slash) matches a *directory* only, and npm workspaces leaves a
+# `server/node_modules` **symlink** in some layouts. The trailing slash let one be committed
+# to `main` as a self-referential link to an absolute local path, which made `tsc` exit 216
+# with no message while printing nothing. Both forms, so neither can slip in again.
+node_modules
 node_modules/
 dist/
 .env
