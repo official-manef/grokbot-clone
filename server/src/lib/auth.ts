@@ -37,7 +37,14 @@ export function userFromToken(t: string | undefined): User | null {
 
 export function userFromCookieHeader(cookieHeader: string | undefined): User | null {
   const m = cookieHeader?.split(/;\s*/).find((p) => p.startsWith(`${COOKIE}=`));
-  return userFromToken(m ? decodeURIComponent(m.slice(COOKIE.length + 1)) : undefined);
+  if (!m) return null;
+  // A lone `%` makes `decodeURIComponent` throw `URI malformed`, and this runs inside the
+  // VNC `upgrade` listener, where Node calls the handler outside any try/catch: one
+  // unauthenticated `Cookie: grokbot_session=%` exited the process. A cookie we cannot
+  // read is not a session, so it reads as no cookie at all.
+  let t: string;
+  try { t = decodeURIComponent(m.slice(COOKIE.length + 1)); } catch { return null; }
+  return userFromToken(t);
 }
 
 export const requireUser: MiddlewareHandler<AuthVars> = async (c, next) => {

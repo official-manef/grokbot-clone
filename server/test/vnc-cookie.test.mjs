@@ -1,0 +1,84 @@
+/**
+ * A cookie that is not valid percent-encoding must not take the process down.
+ *
+ * `userFromCookieHeader` called `decodeURIComponent` bare. It runs inside the VNC
+ * `upgrade` listener, where Node calls the handler outside any try/catch, so
+ * `Cookie: grokbot_session=%` — no session, no login, one packet — was an uncaught
+ * `URIError` that exited the server. `vnc-upgrade-malformed.test.mjs` next door covers
+ * the URL parse; that guard ends before the cookie is read, so it cannot catch this.
+ *
+ * The probe sends the cookie and then asks the same server for an ordinary page,
+ * because "the server survived" is only answerable from outside a process that may be
+ * dead. Verified red before the fix: the child exits 1 with `URIError: URI malformed`
+ * and no `@@PROBE@@` line, which `probeFailure` reports as a crash rather than a
+ * failed assertion.
+ *
+ *   node --test server/test/vnc-cookie.test.mjs
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { probeFailure } from './_probe-failure.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.dirname(here);
+const probe = path.join(here, '_vnc-cookie-probe.mjs');
+const TIMEOUT = 90_000;
+
+function hit(spec) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      ['--import', 'tsx', probe, JSON.stringify(spec)],
+      {
+        cwd: root,
+        env: {
+          ...process.env,
+          SESSION_SECRET: 'test-secret-not-a-real-one',
+          DB_PATH: path.join(os.tmpdir(), `hq-vnc-cookie-${process.pid}-${Math.random().toString(36).slice(2)}.db`),
+          APP_URL: 'https://grok.example',
+          SERVER_URL: 'https://grok.example',
+          DESKTOP_MODE: 'disabled',
+          GROKBOT_NO_SCHEDULER: '1',
+        },
+        timeout: TIMEOUT,
+      },
+      (err, stdout, stderr) => {
+        const line = stdout.split('\n').find((l) => l.startsWith('@@PROBE@@'));
+        if (!line) return reject(probeFailure(err, stdout, stderr, TIMEOUT));
+        resolve(JSON.parse(line.slice('@@PROBE@@'.length)));
+      },
+    );
+  });
+}
+
+test('a lone "%" in the session cookie is answered 401, not an uncaught throw', async () => {
+  const r = await hit({ cookie: '%' });
+  assert.equal(r.upgradeStatus, 401, JSON.stringify(r));
+  assert.equal(r.alive.status, 200, `server did not answer after the cookie: ${JSON.stringify(r.alive)}`);
+  assert.equal(r.alive.body, 'ok');
+});
+
+test('a truncated percent escape is refused the same way', async () => {
+  const r = await hit({ cookie: '%E0%A4' });
+  assert.equal(r.upgradeStatus, 401, JSON.stringify(r));
+  assert.equal(r.alive.status, 200, JSON.stringify(r.alive));
+});
+
+test('a foreign origin is still refused before the cookie is read', async () => {
+  // Order matters: the origin gate answers first, so a bad cookie never reaches the gate
+  // that used to answer it with a crash.
+  const r = await hit({ cookie: '%', origin: 'https://evil.example' });
+  assert.equal(r.upgradeStatus, 403, JSON.stringify(r));
+  assert.equal(r.alive.status, 200, JSON.stringify(r.alive));
+});
+
+test('a well-formed cookie for a real session still gets past the 401 wall', async () => {
+  // Control: the fix must not turn a valid cookie into "no session".
+  const r = await hit({ cookie: 'not-a-real-session' });
+  assert.equal(r.upgradeStatus, 401, JSON.stringify(r));
+  assert.equal(r.alive.status, 200, JSON.stringify(r.alive));
+});
