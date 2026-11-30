@@ -10,12 +10,11 @@ import { appendRow, getBotRow, listRoutines, toRoutine, describeCron } from '../
 import { executeComposio, innerToolSlugs, isReadOnlySlug, toolkitInfo } from '../composio.js';
 import { appendEngineMemory } from '../engine-memory.js';
 import { engineHome } from '../engine.js';
-import { scheduleRoutine, unscheduleRoutine } from '../routines.js';
-import { createEventRoutine, deleteEventTrigger, describeEvent, listTriggerTypes } from '../triggers.js';
+import { scheduleRoutine, unscheduleRoutine, validateRoutineSchedule } from '../routines.js';
+import { createEventRoutine, deleteEventTrigger, describeEvent, listTriggerTypes, isEventSchedule } from '../triggers.js';
 import { setCheckins } from '../proactive.js';
 import { createRoom, postToRoom } from './rooms.js';
 import type { ActivityKind } from '../types.js';
-import { Cron } from 'croner';
 
 export interface ToolCtx {
   userId: string;
@@ -458,12 +457,13 @@ export const TOOLS: ToolDef[] = [
     activity: 'working',
     label: 'Setting up a routine',
     impl: async (a, ctx) => {
-      try { new Cron(a.schedule, { paused: true, timezone: a.timezone || 'UTC' }); } catch (e: any) { return { output: `Invalid schedule: ${e.message}` }; }
+      let schedule: string;
+      try { schedule = validateRoutineSchedule(a.schedule, a.timezone); } catch (e: any) { return { output: `Invalid schedule: ${e.message}` }; }
       const id = newId('rt');
-      db.prepare('INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES (?,?,?,?,?,?,1,?)').run(id, ctx.botId, a.name, a.prompt, a.schedule, a.timezone || 'UTC', now());
+      db.prepare('INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES (?,?,?,?,?,?,1,?)').run(id, ctx.botId, a.name, a.prompt, schedule, a.timezone || 'UTC', now());
       const r = toRoutine(db.prepare('SELECT * FROM routines WHERE id=?').get(id));
       scheduleRoutine(r);
-      appendRow(ctx.botId, 'event', { type: 'event', event: 'routine-created', text: `Routine created: ${a.name} · ${describeCron(a.schedule)}`, ref: id });
+      appendRow(ctx.botId, 'event', { type: 'event', event: 'routine-created', text: `Routine created: ${a.name} · ${describeCron(schedule)}`, ref: id });
       hub.emit(ctx.userId, { type: 'routines', botId: ctx.botId });
       return { output: JSON.stringify({ ok: true, routine: r }), summary: `Created routine ${a.name}` };
     },
@@ -536,7 +536,16 @@ export const TOOLS: ToolDef[] = [
       const cur = db.prepare('SELECT * FROM routines WHERE id=? AND bot_id=?').get(a.routine_id, ctx.botId) as any;
       if (!cur) return { output: 'No such routine.' };
       const next = { ...cur, name: a.name ?? cur.name, prompt: a.prompt ?? cur.prompt, schedule: a.schedule ?? cur.schedule, timezone: a.timezone ?? cur.timezone, enabled: a.enabled === undefined ? cur.enabled : a.enabled ? 1 : 0 };
-      try { new Cron(next.schedule, { paused: true, timezone: next.timezone }); } catch (e: any) { return { output: `Invalid schedule: ${e.message}` }; }
+      // `event:` rows are not cron at all, so pausing or renaming one must not be
+      // rejected by cron parsing. Only a schedule *change* needs checking, and swapping
+      // between the two kinds goes through the tool that owns that kind.
+      if (a.schedule !== undefined && a.schedule !== cur.schedule) {
+        if (isEventSchedule(next.schedule) && !isEventSchedule(cur.schedule)) return { output: 'Invalid schedule: use create_event_routine to create an event routine.' };
+        if (!isEventSchedule(next.schedule) && isEventSchedule(cur.schedule)) return { output: 'Invalid schedule: this is an event routine; delete it and create a scheduled routine instead.' };
+      }
+      if (!isEventSchedule(next.schedule) && (a.schedule !== undefined || a.timezone !== undefined)) {
+        try { next.schedule = validateRoutineSchedule(next.schedule, next.timezone); } catch (e: any) { return { output: `Invalid schedule: ${e.message}` }; }
+      }
       db.prepare('UPDATE routines SET name=?,prompt=?,schedule=?,timezone=?,enabled=? WHERE id=?').run(next.name, next.prompt, next.schedule, next.timezone, next.enabled, cur.id);
       const r = toRoutine(db.prepare('SELECT * FROM routines WHERE id=?').get(cur.id));
       r.enabled ? scheduleRoutine(r) : unscheduleRoutine(r.id);
@@ -552,6 +561,10 @@ export const TOOLS: ToolDef[] = [
     activity: 'working',
     label: 'Removing a routine',
     impl: async (a, ctx) => {
+      // Ownership is checked before anything is torn down: the old order unscheduled and
+      // deleted bot A's trigger for a routine id bot B merely guessed.
+      const cur = db.prepare('SELECT id FROM routines WHERE id=? AND bot_id=?').get(a.routine_id, ctx.botId);
+      if (!cur) return { output: 'No such routine.' };
       unscheduleRoutine(a.routine_id);
       await deleteEventTrigger(a.routine_id);
       db.prepare('DELETE FROM routines WHERE id=? AND bot_id=?').run(a.routine_id, ctx.botId);
