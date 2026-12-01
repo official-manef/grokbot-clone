@@ -5,12 +5,22 @@ re-deriving context. Every claim below was verified, not remembered.
 
 ## 2026-12-02 (latest): every handoff PR merged, and what that changed
 
-**PR #60, #61, #62, #63 and #65 are merged** on `official-manef/grokbot-clone` — #60
-squash `fbfacf9` (the thread consolidation), #61 squash `9b67be3` (the branch triage),
-#62 squash `b6c7254` (the two claim corrections), #63 squash `b7f09ca` (the close-out),
-#65 squash `c2737bb` (this section made host-scoped). All of them were docs only. `main`
-now carries the handoff, and nothing about the two deployed hosts changed, because a doc
-commit deploys nothing. **No open PR remains in this repository.**
+**Every handoff PR merged.** They were docs only: `main` now carries the handoff, and
+nothing about the two deployed hosts changed, because a doc commit deploys nothing. This
+list is deliberately a command and not a set of numbers — an enumerating PR has to add
+itself to its own list, so every version of that sentence is stale the moment it lands:
+
+```bash
+gh pr list --repo official-manef/grokbot-clone --state open
+git log --oneline main --grep 'docs/CONTINUE.md\|handoff'
+```
+
+The merge identity matters here and is the one fact worth recording: `gh auth status` on
+this host lists `dev-antinrml` and `rahmanef63`, and neither has push on
+`official-manef/grokbot-clone` (`pull:true`, `push:false`). The MSO-stored
+`gh-official-manef` PAT has `admin/maintain/push:true`, so `gh pr merge` and
+`pull_request_merge` only land under that token. That is a permission difference, not a
+CI difference — `check` was green on every head before its merge.
 
 The cleanup of the leftover checkouts is **not** a repo fact and this file must not state
 it as one. It differs per host — the machine that wrote #63 removed its six
@@ -30,20 +40,13 @@ the tree. Branches it still flags are artefacts of that, and the check is to loo
 up in `main` rather than the commit. No branch inventory is written here, because a list
 of branch names cannot be re-checked on the next host.
 
-Merging needed the `gh-official-manef` PAT: `pull_request_merge` and
-`gh pr merge` under the default identity both failed with "you need write access", and
-`gh api repos/official-manef/grokbot-clone` returned `push:false` for both
-`dev-antinrml` and `rahmanef63`. With the MSO-stored token the same call returns
-`admin/maintain/push:true` and the merge lands. That is a permission difference between
-identities, not a CI difference — `check` was SUCCESS on both heads before the merge.
-
 **Branch state measured on this host after the merge.**
 
 | ref | relation to `manef/main` | what it means |
 |---|---|---|
 | `main` | current | the line all of the above landed on |
 | `prod` | `git rev-list --left-right --count prod...main` | the deploy target; equal to `main` at the time of writing, and the deploy is still a separate action |
-| `feat/mso-runtime` | 8 unique patches | the only remote branch with real unmerged code; pre-Hermes design, untouched on purpose |
+| `feat/mso-runtime` | `git cherry main feat/mso-runtime` | the only remote branch with real unmerged code (WorkOS AuthKit, rate limiter, daily quota, MSO desktop backend); pre-Hermes design, untouched on purpose |
 | every other branch | `git cherry main <branch>` | see the note above; the count is per host and per branch, not a number to copy |
 
 `git cherry manef/main <branch>` is what produced the unique-patch column above, and it is
