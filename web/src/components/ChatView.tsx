@@ -11,6 +11,7 @@ import { Icon } from './Icon';
 import { Menu } from './Menu';
 import { Transcript } from './Transcript';
 import { VoiceCallBar } from './VoiceCallBar';
+import { useIsNarrow } from './overlay';
 
 export function ChatView() {
   const bot = useSelectedBot();
@@ -18,6 +19,7 @@ export function ChatView() {
   const live = useStore((s) => (bot ? s.live[bot.id] : undefined));
   const detailsOpen = useStore((s) => s.detailsOpen);
   const set = useStore((s) => s.set);
+  const narrow = useIsNarrow();
   const [menu, setMenu] = useState(false);
   const [conversationsOpen, setConversationsOpen] = useState(false);
   const hasDesktop = useCapability('desktop');
@@ -40,6 +42,21 @@ export function ChatView() {
       <VoiceCallBar />
       <Composer bot={bot} running={!!live?.isRunning} />
       <header className="chat__header">
+        {narrow && (
+          // On a phone the sidebar is not a rail the person can reopen (the reference
+          // layout gives chat the full width), so the way back to the bot list lives
+          // here. Hidden entirely on desktop rather than CSS-hidden, so Tab and a screen
+          // reader never meet it.
+          <button
+            type="button"
+            className="icon-btn icon-btn--bordered chat__back"
+            onClick={() => set({ sidebarCollapsed: false, detailsOpen: false })}
+            aria-label="Back to bots"
+            title="Back to bots"
+          >
+            <Icon name="chev_left" opacity={0.66} />
+          </button>
+        )}
         <span className="chat__pill-anchor">
           <button type="button" className="chat__pill" onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>
             <BotAvatarFor bot={bot} size={24} />

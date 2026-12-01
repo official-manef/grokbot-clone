@@ -273,6 +273,24 @@
     position: absolute; left: 0; top: 0; bottom: 0; z-index: 30;
     box-shadow: 0 0 0 100vmax #00000026;
   }
+
+  /* A collapsed sidebar is a desktop rail, not a phone control: the reference layout
+   * (IMG_8295) gives chat the full width and puts "back to bots" in the chat header, so
+   * the 88px strip and its toggle button have nothing to do on a phone. Hiding it is
+   * what makes the overlay in the rule above actually cover 390px instead of 302px. */
+  .sidebar.is-collapsed { display: none; }
+
+  /* The chat header owns navigation on a phone, so its "show details" control and the
+   * text Share button move to the ••• menu (see ChatView). */
+  .chat__header-right .share-btn { display: none; }
+
+  /* "Back to bots", rendered by ChatView only below this breakpoint. Left of the pill,
+   * mirroring the `<` in the reference chat screen. */
+  .chat__back { position: absolute; left: 8px; top: 12px; height: 36px; width: 36px; padding: 0; }
+
+  /* The macOS window chrome is a desktop affordance. On a phone there is no window to
+   * close, and the annotation on the real page asked for it to go. */
+  .traffic-lights { display: none; }
   .details { position: absolute; right: 0; top: 0; bottom: 0; z-index: 20; width: 100%; }
 
   /* Menus are absolutely positioned inside the pill anchor, so on a phone they could

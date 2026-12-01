@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 /**
  * The same breakpoint the stylesheet uses (`chat.css`) and the store reads at boot.
@@ -16,6 +16,33 @@ export const isNarrow = () => {
     return false;
   }
 };
+
+/**
+ * React-bound version of `isNarrow`, for markup that renders *differently* on a phone
+ * rather than the same tree restyled by CSS. The chat header is the case: on a phone it
+ * carries a "back to bots" button that must not exist on a desktop, and a hidden-but-
+ * present button would still be reachable by Tab and by a screen reader.
+ *
+ * Subscribed to the media query rather than sampled once, so rotating a phone or
+ * resizing a window swaps the markup instead of leaving the stale branch on screen.
+ */
+export function useIsNarrow(): boolean {
+  const [narrow, setNarrow] = useState(isNarrow);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(NARROW);
+    const onChange = () => setNarrow(mq.matches);
+    onChange();
+    // Safari before 14 has no `addEventListener` on MediaQueryList.
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else mq.addListener(onChange);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener('change', onChange);
+      else mq.removeListener(onChange);
+    };
+  }, []);
+  return narrow;
+}
 
 /**
  * A dialog, popover or full-screen layer already on screen owns Escape; the overlay

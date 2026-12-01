@@ -138,19 +138,66 @@ async function runPhone(width, label) {
     await context.close();
   }
 
-  // ---------- 1a. sidebar: open by its own control, then close by its own control ----------
+  // ---------- 1a. sidebar: the phone has no rail, and "back to bots" is the way in ----------
+  //
+  // This block used to drive "Expand sidebar" -> "Collapse sidebar". Both controls are
+  // desktop-only now: the reference layout gives chat the full width on a phone and puts
+  // the way back in the chat header, so the collapsed 88px rail is `display: none` and its
+  // toggle is not rendered at all. Asserting the new shape, not the old one.
   {
     const { context, page } = await fresh(width, errors);
-    check(`[${label}] "Expand sidebar" is pressable`, (await pressable(page, '[aria-label="Expand sidebar"]')) === 'pressable');
-    check(`[${label}] "Expand sidebar" is clickable`, (await press(page, '[aria-label="Expand sidebar"]')) === 'ok');
+
+    // The complaint was that the toggle is visible on a phone. The rail is `display: none`
+    // below 768px, so its button is not on screen and not in the tab order; assert that
+    // rather than DOM presence, because the same markup has to serve the desktop column.
+    const rail = await page.evaluate(() => {
+      const sb = document.querySelector('.sidebar');
+      const btn = document.querySelector('[aria-label="Expand sidebar"]');
+      const toggle = document.querySelector('.sidebar__titlebar button');
+      const onScreen = (el) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+      };
+      return {
+        display: sb ? getComputedStyle(sb).display : null,
+        width: sb ? sb.getBoundingClientRect().width : null,
+        toggleOnScreen: onScreen(toggle),
+        expandOnScreen: onScreen(btn),
+      };
+    });
+    check(`[${label}] the collapsed rail is not drawn`, rail.display === 'none' || rail.width === 0, JSON.stringify(rail));
+    check(`[${label}] the sidebar toggle is not on screen`, rail.toggleOnScreen === false, JSON.stringify(rail));
+    check(`[${label}] "Expand sidebar" is not on screen either`, rail.expandOnScreen === false, JSON.stringify(rail));
+
+    // ...and the header carries the way back instead.
+    check(`[${label}] "Back to bots" is pressable`, (await pressable(page, '[aria-label="Back to bots"]')) === 'pressable');
+    check(`[${label}] "Back to bots" is clickable`, (await press(page, '[aria-label="Back to bots"]')) === 'ok');
     await page.waitForTimeout(300);
     const open = await snap(page);
-    check(`[${label}] sidebar opens over the chat`, open.collapsed === false && open.topCentre === 'sidebar', `collapsed=${open.collapsed} top=${open.topCentre}`);
-    check(`[${label}] "Collapse sidebar" is pressable`, (await pressable(page, '[aria-label="Collapse sidebar"]')) === 'pressable');
-    check(`[${label}] "Collapse sidebar" is clickable`, (await press(page, '[aria-label="Collapse sidebar"]')) === 'ok');
+    check(`[${label}] it opens the bot list over the chat`, open.collapsed === false && open.topCentre === 'sidebar', `collapsed=${open.collapsed} top=${open.topCentre}`);
+    // The expanded list keeps its own close control, so the person is never trapped.
+    check(`[${label}] the open list can still be closed`, (await press(page, '[aria-label="Collapse sidebar"]')) === 'ok');
     await page.waitForTimeout(300);
     const shut = await snap(page);
-    check(`[${label}] sidebar closes again`, shut.collapsed === true && shut.topCentre === 'chat', `collapsed=${shut.collapsed} top=${shut.topCentre}`);
+    check(`[${label}] and the chat is back on top`, shut.collapsed === true && shut.topCentre === 'chat', `collapsed=${shut.collapsed} top=${shut.topCentre}`);
+    await context.close();
+  }
+
+  // ---------- 1a2. no macOS window chrome on a phone ----------
+  {
+    const { context, page } = await fresh(width, errors);
+    // The traffic lights are a desktop window affordance and the annotation on the live
+    // page asked for them to go. Checked on the expanded list, which is where they were.
+    await press(page, '[aria-label="Back to bots"]');
+    await page.waitForTimeout(300);
+    const lights = await page.evaluate(() => {
+      const el = document.querySelector('.traffic-lights');
+      if (!el) return { present: false };
+      const r = el.getBoundingClientRect();
+      return { present: true, display: getComputedStyle(el).display, w: r.width, h: r.height };
+    });
+    check(`[${label}] no traffic lights are drawn`, !lights.present || lights.display === 'none' || lights.w * lights.h === 0, JSON.stringify(lights));
     await context.close();
   }
 
@@ -175,13 +222,15 @@ async function runPhone(width, label) {
   // ---------- 2a. Escape closes the sidebar ----------
   {
     const { context, page } = await fresh(width, errors);
-    await press(page, '[aria-label="Expand sidebar"]');
+    await press(page, '[aria-label="Back to bots"]');
     await page.waitForTimeout(300);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
     const s = await snap(page);
     check(`[${label}] Escape closes the sidebar`, s.collapsed === true && s.topCentre === 'chat', `collapsed=${s.collapsed} top=${s.topCentre}`);
-    check(`[${label}] Escape on the sidebar returns focus to "Expand sidebar"`, s.focus === 'Expand sidebar', `focus=${s.focus}`);
+    // The rail is gone on a phone, so focus must land on the header control that can
+    // reopen the list. It used to land on "Expand sidebar", a button that no longer exists.
+    check(`[${label}] Escape on the sidebar returns focus to "Back to bots"`, s.focus === 'Back to bots', `focus=${s.focus}`);
     await context.close();
   }
 
