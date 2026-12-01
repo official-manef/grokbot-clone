@@ -3,12 +3,13 @@
 Written at the end of a long session so the next one starts informed rather than
 re-deriving context. Every claim below was verified, not remembered.
 
-## 2026-12-02 (latest): merged both docs PRs, and what that changed
+## 2026-12-02 (latest): every handoff PR merged, and what that changed
 
-**PR #60, #61 and #62 are merged** on `official-manef/grokbot-clone` — #60 squash
-`fbfacf9` (the thread consolidation), #61 squash `9b67be3` (the branch triage), #62
-squash `b6c7254` (the two claim corrections). All three were docs only. `main` now
-carries the handoff, and nothing about the two deployed hosts changed, because a doc
+**PR #60, #61, #62, #63 and #65 are merged** on `official-manef/grokbot-clone` — #60
+squash `fbfacf9` (the thread consolidation), #61 squash `9b67be3` (the branch triage),
+#62 squash `b6c7254` (the two claim corrections), #63 squash `b7f09ca` (the close-out),
+#65 squash `c2737bb` (this section made host-scoped). All of them were docs only. `main`
+now carries the handoff, and nothing about the two deployed hosts changed, because a doc
 commit deploys nothing. **No open PR remains in this repository.**
 
 The cleanup of the leftover checkouts is **not** a repo fact and this file must not state
