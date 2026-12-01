@@ -5,10 +5,16 @@ re-deriving context. Every claim below was verified, not remembered.
 
 ## 2026-12-02 (latest): merged both docs PRs, and what that changed
 
-**PR #60 and #61 are merged** on `official-manef/grokbot-clone` — #60 squash `fbfacf9`
-(the thread consolidation), #61 squash `9b67be3` (the branch triage). Both were docs
-only. `main` now carries the handoff, and nothing about the two deployed hosts changed,
-because a doc commit deploys nothing.
+**PR #60, #61 and #62 are merged** on `official-manef/grokbot-clone` — #60 squash
+`fbfacf9` (the thread consolidation), #61 squash `9b67be3` (the branch triage), #62
+squash `b6c7254` (the two claim corrections). All three were docs only. `main` now
+carries the handoff, and nothing about the two deployed hosts changed, because a doc
+commit deploys nothing. **No open PR remains in this repository.**
+
+The worktrees that carried them are gone: the six leftover `t3/*` checkouts under
+`~/.t3/worktrees/grokbot-clone/` and their branches were removed after
+`git cherry manef/main <branch>` showed 0 unique patches on each, leaving `main` and
+`prod` as the only checkouts.
 
 Merging needed the `gh-official-manef` PAT: `pull_request_merge` and
 `gh pr merge` under the default identity both failed with "you need write access", and
