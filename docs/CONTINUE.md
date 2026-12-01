@@ -3,6 +3,42 @@
 Written at the end of a long session so the next one starts informed rather than
 re-deriving context. Every claim below was verified, not remembered.
 
+## 2026-12-02 (latest): merged both docs PRs, and what that changed
+
+**PR #60 and #61 are merged** on `official-manef/grokbot-clone` — #60 squash `fbfacf9`
+(the thread consolidation), #61 squash `9b67be3` (the branch triage). Both were docs
+only. `main` now carries the handoff, and nothing about the two deployed hosts changed,
+because a doc commit deploys nothing.
+
+Merging needed the `gh-official-manef` PAT: `pull_request_merge` and
+`gh pr merge` under the default identity both failed with "you need write access", and
+`gh api repos/official-manef/grokbot-clone` returned `push:false` for both
+`dev-antinrml` and `rahmanef63`. With the MSO-stored token the same call returns
+`admin/maintain/push:true` and the merge lands. That is a permission difference between
+identities, not a CI difference — `check` was SUCCESS on both heads before the merge.
+
+**Branch state measured on this host after the merge.**
+
+| ref | relation to `manef/main` | what it means |
+|---|---|---|
+| `main` | `9b67be3` | current |
+| `prod` | behind by the two doc commits only (was equal at `a23a408`) | the deploy target has no code difference from `main` |
+| `t3/0f27f641`, `t3/19d47f9d`, `t3/828192e0` | 0 unique patches, at `cb1a1c8` | already in `main`; the checkout is a leftover |
+| `t3/6a03c499`, `t3/775999b5`, `t3/e688a57b` | 0 unique patches, at `45621d3` | already in `main`; the checkout is a leftover |
+| `feat/mso-runtime` | 8 unique patches | the only remote branch with real unmerged code; pre-Hermes design, untouched on purpose |
+
+`git cherry manef/main <branch>` is what produced the unique-patch column, and it is the
+only one of the two numbers that means anything: squash merges rewrite SHAs, so
+`rev-list --count` keeps reporting "ahead" for work already in the tree. The six local
+`t3/*` branches all answer `0`, so removing their worktrees under
+`~/.t3/worktrees/grokbot-clone/` loses nothing.
+
+**Still not done, unchanged by merging docs.** `grok.antinrml.com` runs a build from
+before these fixes and deploying it is a fast-forward that needs approval to restart;
+the laptop's `server/dist` is the half-deploy described further down; the Traefik
+`docker_gwbridge` fix needs root. Green `main` is a statement about the tree, not about
+either host.
+
 ## 2026-12-02 (later): merged the handoff PR, triaged every branch, and what is left
 
 The handoff section below landed as **PR #60**, squash `fbfacf9`, checks green
@@ -50,9 +86,9 @@ itself. All of it is on `main` with a test that fails without it.
 
 Not done, and the reason each is waiting: the VPS `grok.antinrml.com` build is still
 behind `main` (deploy is a fast-forward; restarting the service needs approval), the
-Traefik `docker_gwbridge` fix needs root, `gh`'s default login here is `hr-careers` and
-is not a collaborator so PRs go through the MSO connection, and no service has been
-restarted since those fixes merged — `main` being green says nothing about the two hosts.
+Traefik `docker_gwbridge` fix needs root, the default `gh` identities here have no push
+rights so merges need the `gh-official-manef` token, and no service has been restarted
+since those fixes merged — `main` being green says nothing about the two hosts.
 
 ## 2026-12-02: the T3 thread list was consolidated, and most "failed" work had landed
 
@@ -93,17 +129,23 @@ than a paragraph to write.
 **Threads whose work is *not* in the repo, and why that is correct.** PR #20 and #35
 were closed without merge because `main` already contained the fix; the one "correction"
 #20 carried was itself wrong (`server/dist` was current — `grep google/callback` found
-the handler and the live host answered `302`). PR #53 was conflicting and its two
-commits were already in `main` via #9/#15/#30, which is also why GitHub never reported
-CI for it: it cannot build a merge ref for a conflicted PR.
+the handler and the live host answered `302`). PR #53 is *not* in that group and an
+earlier version of this paragraph put it there: `gh pr view 53` reports `MERGED`, squash
+`6ff2dfb6` on 2026-11-29T21:23Z, and it is the commit that added
+`node scripts/mobile-suites.mjs` to CI.
 
 **Still open, and none of it is a thread's fault**
 
 - The VPS `grok.antinrml.com` build is behind `main` and the deploy is a pure
   fast-forward, but restarting that service still needs explicit approval.
 - The Traefik `docker_gwbridge` fix needs root; the guard is alive.
-- `gh`'s default login is `hr-careers`, which is not a collaborator here, so PRs and
-  merges go through the MSO GitHub connection (`gh-official-manef`) rather than `gh`.
+- The GitHub identity matters and the file used to name the wrong one: `gh auth status`
+  here lists `dev-antinrml` (active) and `rahmanef63`, and neither has push on
+  `official-manef/grokbot-clone` (`pull:true`, `push:false` for both). The PAT that does
+  is the MSO-stored `gh-official-manef` under `users.rahman.connections.github` —
+  `admin/maintain/push:true`, measured. PRs and merges therefore go through that token
+  (see **Pushing**); `hr-careers`, named in an earlier draft, is not logged in here at
+  all.
 - The `application/jsonx` CSRF exemption is deliberate: a browser cannot reach it
   (measured — `no-cors` with either JSON content type fails at the network layer).
 - Five upstream VPS subagents (history-compaction ×2, session-title ×2, box runtime)
