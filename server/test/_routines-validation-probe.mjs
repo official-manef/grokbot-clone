@@ -19,6 +19,7 @@ const out = (value) => process.stdout.write(MARK + JSON.stringify(value) + '\n',
 const { db, now } = await import('../src/db.ts');
 const routines = await import('../src/routines.ts');
 const { toolMap } = await import('../src/agent/tools.ts');
+const store = await import('../src/store.ts');
 
 /** Two bots, so a cross-bot case has a real foreign id to guess. */
 function seedBots() {
@@ -65,6 +66,13 @@ async function runSetup(steps = []) {
 const snapshot = (ids = []) => ({
   rows: db.prepare('SELECT id,bot_id,name,schedule,enabled FROM routines ORDER BY id').all(),
   scheduled: ids.map((id) => ({ id, scheduled: routines.isScheduled(id) })),
+  // What the UI is told, which is the half the review found lying: a row can be stored
+  // `enabled=1` with a schedule the scheduler refuses, and this is what the card would
+  // have shown as "next run in N minutes".
+  api: ids.map((id) => {
+    const row = db.prepare('SELECT * FROM routines WHERE id=?').get(id);
+    return row ? { id, ...store.toRoutine(row) } : { id };
+  }),
 });
 
 try {

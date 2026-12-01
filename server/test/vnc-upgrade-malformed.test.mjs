@@ -85,6 +85,8 @@ test('the refusals that already worked still refuse', async () => {
   const r = await cases();
   assert.equal(r.foreignOrigin.status, 403, JSON.stringify(r.foreignOrigin));
   assert.equal(r.noSession.status, 401, JSON.stringify(r.noSession));
-  // Not our path: untouched, so the probe's own hangup is the only close.
-  assert.equal(r.unrelatedPath.status, null, JSON.stringify(r.unrelatedPath));
+  // A path this server does not own is refused, not left open. The old case asserted
+  // `status: null` — which meant the *probe* hung up after 300ms and reported the
+  // server's silence as correct behaviour — so it could not fail while the socket leaked.
+  assert.equal(r.unrelatedPath.status, 404, JSON.stringify(r.unrelatedPath));
 });

@@ -3,6 +3,55 @@
 Written at the end of a long session so the next one starts informed rather than
 re-deriving context. Every claim below was verified, not remembered.
 
+## 2026-12-01: the audit's BLOCKER was a deploy, and three findings were real defects
+
+A re-audit returned **TOLAK** with 3 BLOCKER, 3 HIGH, 7 MEDIUM, 1 LOW. What was true:
+
+**The BLOCKER was that the laptop was serving a pre-fix build.** `git log` in
+`~/projects/manef/grokbot-clone` said `45621d3`, and the service had been restarted at
+13:15 — but `server/dist/lib/auth.js` was dated 2026-11-30 03:01 and did not contain the
+cookie guard. Measured against that dist, on that machine:
+
+```
+$ ~/.local/bin/node <probe that imports ~/…/server/dist/vnc.js>
+URIError: URI malformed
+    at userFromCookieHeader (.../server/dist/lib/auth.js:33:30)
+```
+
+So the tree was current and the *build* was not, which is exactly the half-deploy this
+file warns about four times. A restart without a build is not a deploy; here it was a
+build that exited 216 silently (the `node_modules` symlink, #57) followed by a restart,
+and every curl in `deploy-laptop.sh` step 5 answers 200 for the old bundle too.
+
+Three HIGH/MEDIUM findings were genuine code defects, not doc drift:
+
+| finding | what it actually did |
+|---|---|
+| `toRoutine` computed `nextRunAt` with `new Cron(...)` | a sub-minute row that `scheduleRoutine` **refuses to register** still rendered as "enabled, next run at …". `store.ts` now asks the same predicate (`schedulableSchedule`) and reports `unschedulable` instead |
+| `PATCH /routines/:id` destructured `{ enabled }` | `{}`, `{"enabled":null}`, `0`, and a non-JSON body all **paused** the routine. A typo was a silent stop of scheduled work. Now 400 unless the value is exactly `true` or `false` |
+| `update_routine` accepted `event:A` → `event:B` | the row's `schedule` changed while `trigger_id` still pointed at A, so it kept firing on the old event while the card described the new one. Refused: an event routine is bound to one trigger, delete and recreate |
+
+Two more, from the schedule gate:
+
+- `validateRoutineSchedule` had a `fields > 5` pre-check that rejected `0 0 8 * * *` — a
+  valid daily 08:00 with an explicit `0` seconds field, measured gap **86400s** — with
+  the message "cannot run more than once a minute". The measured gap alone already
+  refuses every genuinely sub-minute pattern, so the pre-check is gone.
+- The VNC `upgrade` listener returned bare for a path it did not own, holding an
+  unauthenticated socket open indefinitely. It is the only `upgrade` listener in the
+  server, so nothing else would ever answer. Now `404`. The old probe case asserted
+  `status: null`, which was the *probe* hanging up after 300ms and calling the server's
+  silence correct — it could not fail while the socket leaked.
+
+And one test that proved nothing: `vnc-cookie.test.mjs`'s "control" sent an unknown token
+and asserted 401, the same answer as sending no cookie, so it asserted the inverse of its
+name. It now seeds a real session row and requires **101**, paired with a case that aims
+the same session at a bot the user does not own (401) so the 101 cannot come from a
+blanket allow.
+
+`scripts/deploy-laptop.sh` step 3 now also refuses to restart when `server/dist` predates
+its own sources — the `-f` check it had could not tell "built" from "nothing happened".
+
 ## 2026-11-30: `?limit=` was a 500 and a cap bypass, from one raw `Number(query)`
 
 `GET /api/bots/:id/rows` handed `Number(c.req.query('limit'))` straight to SQLite as a
@@ -326,7 +375,7 @@ to; being behind it is expected and not drift.
 | where | unit | worktree | port | hostname | build |
 |---|---|---|---|---|---|
 | this laptop (WSL) | `grokbot-clone.service` | `projects/manef/grokbot-clone` itself, on `main` | `8790` | `grok.rahmanef.com` via `~/.cloudflared/config.yml` | `web/dist` and `server/dist` are rebuilt from `main` by `npm run build`; the **service is not restarted automatically**, so the running process can be older than the build. Check both instead of trusting this cell: `ls -l --time-style=+%F\ %T server/dist/index.js` vs `systemctl --user show grokbot-clone.service -p ActiveEnterTimestamp`. On 2026-11-29 the dist was 05:23 and the process had been up since 00:17, so the live laptop answered `200 text/html` for an unknown `/api/*` path that the built code answers `404 application/json` |
-| VPS `antinrml` | `grokbot.service` | `/home/antinrml/projects/grokbot-clone/.worktrees/prod` | `4000` | `grok.antinrml.com` | `DESKTOP_MODE=mso`, `SESSION_COOKIE_SAMESITE=none`, `EMBED_ALLOWED_ORIGINS=https://mso.antinrml.com`. Do not record a SHA here: it described `ea59800` until 2026-11-30, when the worktree had already moved to `cb1a1c8` with everything built and restarted. Ask `git log --oneline -1` in that worktree |
+| VPS `antinrml` | `grokbot.service` | `~/projects/grokbot-clone/.worktrees/prod` | `4000` | `grok.antinrml.com` | `DESKTOP_MODE=mso`, `SESSION_COOKIE_SAMESITE=none`, `EMBED_ALLOWED_ORIGINS=https://mso.antinrml.com`. Do not record a SHA here: it described `ea59800` until 2026-11-30, when the worktree had already moved to `cb1a1c8` with everything built and restarted. Ask `git log --oneline -1` in that worktree |
 
 Older text in this file said "`.worktrees/prod` … `grokbot.service` … port 4000 behind
 Traefik at `grok.antinrml.com`" as if that were the only deployment; it is only the VPS
@@ -365,7 +414,7 @@ and answer `302 ?login=failed` there. It is not exploitable on either host, beca
 Deploy is what closes it:
 
 ```bash
-cd /home/rahman/projects/manef/grokbot-clone
+cd ~/projects/manef/grokbot-clone
 npm run build && systemctl --user restart grokbot-clone.service
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8790/api/auth/google/callback   # 404 on a current build (see the 2026-11-29 section)
 ```
@@ -573,7 +622,7 @@ works lives in MSO's integration store:
 Use it without printing it, and delete the temp file afterwards:
 
 ```bash
-node -e "const fs=require('fs');const j=JSON.parse(fs.readFileSync('/home/antinrml/.mso/private/infra-providers.json','utf8'));fs.writeFileSync('/tmp/opencode/gh.token',j.users.rahman.connections.github['gh-official-manef'].values.apiKey,{mode:0o600})"
+node -e "const fs=require('fs');const j=JSON.parse(fs.readFileSync(process.env.HOME + '/.mso/private/infra-providers.json','utf8'));fs.writeFileSync('/tmp/opencode/gh.token',j.users.rahman.connections.github['gh-official-manef'].values.apiKey,{mode:0o600})"
 git -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$(cat /tmp/opencode/gh.token)"; }; f' push manef HEAD:main
 rm -f /tmp/opencode/gh.token
 ```
@@ -810,7 +859,7 @@ recreation, and Dokploy recreates Traefik on deploy/update. Make it permanent by
 routers at an address Traefik always reaches. Undo with
 `docker network disconnect docker_gwbridge dokploy-traefik`.
 
-**Runtime half is in place** (2026-11-20): `/home/antinrml/bin/traefik-gwbridge-ensure.sh`
+**Runtime half is in place** (2026-11-20): `~/bin/traefik-gwbridge-ensure.sh`
 runs every 5 minutes from `antinrml`'s crontab and reattaches only when the attachment is
 missing. It is a no-op when attached, exits 0 when the container is absent or stopped,
 and treats "already exists in network" as success so it cannot fight Dokploy's own
@@ -959,7 +1008,7 @@ The audit's LOW/MEDIUM "docs describe files deleted in `011649d`" item is **clos
 
 A path sweep of README, AGENTS, GEMINI and `docs/*.md` still lists paths, but every
 remaining hit is legitimate: another repo's files (`config.yaml`, `hermes_cli/auth.py`,
-`~/.cloudflared/config.yml`, `/home/antinrml/bin/…`, MSO's `lib/auth/session-cookie.ts`),
+`~/.cloudflared/config.yml`, `~/bin/…`, MSO's `lib/auth/session-cookie.ts`),
 dated backups, a deliberately-quoted old bundle name (`index-j_S061_x.js`), or a sibling
 repo's script (`scripts/seed-mso-password.mts` runs in `~/mso`).
 
@@ -1095,7 +1144,7 @@ evidence for that fact.
 
 ```bash
 # this laptop
-cd /home/rahman/projects/manef/grokbot-clone && git log --oneline -1 && npm test
+cd ~/projects/manef/grokbot-clone && git log --oneline -1 && npm test
 ss -ltnp | grep -E ':8790|:4005'   # then check each pid's cwd
 systemctl --user status grokbot-clone.service --no-pager | head -5
 

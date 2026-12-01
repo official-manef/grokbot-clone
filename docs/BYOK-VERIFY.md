@@ -1,6 +1,6 @@
 # BYOK-only boot and capability verification
 
-Worktree: `/home/antinrml/projects/grokbot-clone/.worktrees/feat/byok-latest`
+Worktree: `$REPO/.worktrees/feat/byok-latest`
 Branch: `feat/byok-latest` @ `7312d70`
 Goal: prove the app boots with owner-supplied LLM endpoint alone (no `XAI_*`,
 `ORGO_*`, `COMPOSIO_*`), and that unavailable capabilities report `false`
@@ -73,12 +73,12 @@ and `dist/` does not exist in a fresh checkout:
 
 ```
 $ nohup npm run start -w server > .../grokbot-server.log 2>&1 &
-Error: Cannot find module '/home/antinrml/projects/grokbot-clone/.worktrees/feat/byok-latest/server/dist/index.js'
+Error: Cannot find module '$REPO/.worktrees/feat/byok-latest/server/dist/index.js'
 npm error Lifecycle script `start` failed with error:
 npm error code 1
-npm error path /home/antinrml/projects/grokbot-clone/.worktrees/feat/byok-latest/server
+npm error path $REPO/.worktrees/feat/byok-latest/server
 npm error workspace @grokbot/server
-npm error location /home/antinrml/projects/grokbot-clone/.worktrees/feat/byok-latest/server
+npm error location $REPO/.worktrees/feat/byok-latest/server
 npm error command sh -c node --env-file=../.env dist/index.js
 ```
 
@@ -95,10 +95,10 @@ $ npm run build -w server
 Boot after build:
 
 ```
-$ nohup npm run start -w server > /home/antinrml/.hermes/cache/scratch/nakama-wave/grokbot-server.log 2>&1 &
+$ nohup npm run start -w server > $SCRATCH/grokbot-server.log 2>&1 &
 (port answered on /api/health after 2s)
 
-$ cat /home/antinrml/.hermes/cache/scratch/nakama-wave/grokbot-server.log
+$ cat $SCRATCH/grokbot-server.log
 > start
 > node --env-file=../.env dist/index.js
 

@@ -20,6 +20,17 @@ const spec = JSON.parse(process.argv[2] ?? '{}');
 
 const { attachVncRelay } = await import('../src/vnc.ts');
 
+// `session: true` seeds a real row so the "a valid cookie still authenticates" control can
+// mean what it says. Without it, the old control sent an unknown token, got the same 401 as
+// no cookie at all, and so asserted the inverse of its own name.
+const SESSION_TOKEN = 'probe-real-session';
+if (spec.session) {
+  const { db, now } = await import('../src/db.ts');
+  db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run('u1', 'u1@example.test', 'U1', now());
+  db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run('b1', 'u1', 'B1', now(), now());
+  db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES (?,?,?,?)').run(SESSION_TOKEN, 'u1', now(), now() + 3_600_000);
+}
+
 const server = http.createServer((_req, res) => {
   res.writeHead(200, { 'content-type': 'text/plain' });
   res.end('ok');
@@ -33,8 +44,9 @@ const upgradeStatus = await new Promise((resolve) => {
   let buf = '';
   sock.setTimeout(15_000, () => { sock.destroy(); resolve(null); });
   sock.on('connect', () => {
+    const path = spec.bot ? `/api/bots/${spec.bot}/screen` : '/api/bots/b1/screen';
     const lines = [
-      'GET /api/bots/b1/screen HTTP/1.1',
+      `GET ${path} HTTP/1.1`,
       'Host: grok.example',
       'Upgrade: websocket',
       'Connection: Upgrade',
