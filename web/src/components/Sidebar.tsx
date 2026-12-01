@@ -67,9 +67,14 @@ export function Sidebar() {
 
   // On a phone the expanded sidebar is an overlay at z-index 30, above the details
   // sheet (20), so it is the one Escape closes first. On a desktop it is a column.
+  //
+  // Focus goes back to the chat header's "Back to bots", not to a sidebar control: below
+  // 768px the collapsed rail is not rendered at all (see chat.css), so the only control
+  // that can reopen this list lives in the chat header. A selector for a button that no
+  // longer exists would silently drop focus on <body>.
   const collapse = useCallback(() => set({ sidebarCollapsed: true }), [set]);
-  useOverlayDismiss(!collapsed, collapse, '[aria-label="Expand sidebar"]');
-  useReturnFocusOnUnmount(!collapsed, '[aria-label="Expand sidebar"]');
+  useOverlayDismiss(!collapsed, collapse, '[aria-label="Back to bots"]');
+  useReturnFocusOnUnmount(!collapsed, '[aria-label="Back to bots"]');
 
   const primary = bots.find((b) => b.isPrimary);
   const others = bots.filter((b) => !b.isPrimary).sort((a, b) => b.lastActivityAt - a.lastActivityAt);
