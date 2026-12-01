@@ -29,27 +29,30 @@ SUCCESS on `003cdeb`. The eight open PRs the PR tool reports are on
 `nickvasilescu/orgo-teammates`, a different repository — the tool resolved this thread's
 PR list against `origin` rather than `manef`, so they are not this project's open work.
 
-**#60 cannot be merged from this machine, and that is a permission fact, not a CI
-failure.** Measured:
+**#60 merges under the `official-manef` identity, not this thread's default.** Measured:
 
 ```
-$ gh api repos/official-manef/grokbot-clone --jq .permissions
+$ gh api repos/official-manef/grokbot-clone --jq .permissions     # rahmanef63 / dev-antinrml
 {"admin":false,"maintain":false,"pull":true,"push":false,"triage":false}
-
-$ gh pr merge 60 --repo official-manef/grokbot-clone --squash
-GraphQL: rahmanef63 does not have the correct permissions to execute `MergePullRequest`
 
 $ git push --dry-run manef HEAD:refs/heads/main
 remote: Permission to official-manef/grokbot-clone.git denied to rahmanef63.  (403)
 ```
 
-Both hosted GitHub connections (`rahmanef63`, `dev-antinrml`) resolve to `pull:true`,
-`push:false`; `dev-antinrml` is identical through its MSO-stored token. The earlier
-attempts that succeeded used the `gh-official-manef` MSO connection, which is not
-present on this host (`mso integrations connections` lists only `dev-antinrml` for
-GitHub). So the merge needs that identity: either the `official-manef` login runs the
-merge, or a write collaborator/invite is granted. Nothing else blocks it — the branch is
-one doc commit on top of `a23a408` and fast-forwards.
+Both hosted connections on this host are `pull:true`, `push:false`, which is why
+`gh pr merge 60` and `pull_request_merge` both fail with "you need write access". The
+identity that does have write is the MSO-stored `gh-official-manef` PAT under
+`users.rahman.connections.github` — the same one the **Pushing** section below already
+documents. Use it, never print it:
+
+```
+$ TOK=<gh-official-manef apiKey>  GH_TOKEN="$TOK" gh api repos/official-manef/grokbot-clone --jq .permissions
+{"admin":true,"maintain":true,"pull":true,"push":true,"triage":true}
+```
+
+Nothing about CI blocks the merge: `check` is SUCCESS on the head, `mergeable` is
+`MERGEABLE`, `mergeStateStatus` is `CLEAN`, and the branch is doc-only on top of
+`a23a408`.
 
 **A note on the count below.** It was measured from the machine that wrote this section,
 over its whole thread history. Re-enumerating from this host (`t3_thread_list` with
