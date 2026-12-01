@@ -187,7 +187,14 @@ export function attachVncRelay(server: Server) {
       refuse('HTTP/1.1 400 Bad Request\r\n\r\n');
       return;
     }
-    if (!m) return; // not ours
+    if (!m) {
+      // Not our path. A bare `return` leaves an unauthenticated peer holding a socket for
+      // as long as it likes — the review found exactly that, and the old test froze it as
+      // `status: null` "untouched". This server has no other `upgrade` listener, so nobody
+      // else will answer: refuse it here and let the peer go.
+      refuse('HTTP/1.1 404 Not Found\r\n\r\n');
+      return;
+    }
     // Browsers always send Origin on a WebSocket upgrade. Absence means a non-browser
     // client, which cannot borrow a cookie from someone's session anyway.
     const origin = req.headers.origin;

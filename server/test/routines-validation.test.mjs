@@ -222,3 +222,65 @@ test('delete_routine still deletes the bot’s own routine', async () => {
   assert.deepEqual(r.rows, [], 'the row is gone');
   assert.deepEqual(r.scheduled, [{ id: 'rt_mine', scheduled: false }], 'and its job with it');
 });
+
+// ---------- the audit's HIGH: a card that advertises a job nobody registered ----------
+
+test('a stored sub-minute schedule reports no next run, and says why', async () => {
+  // `seedCron` writes the row and calls `scheduleRoutine` for real, so this is the state a
+  // database from before the floor existed is in: `enabled=1`, no job. `toRoutine` used to
+  // compute `nextRunAt` straight from `new Cron(...)`, which answers for the pattern the
+  // scheduler had just refused — so the card read "enabled, next run at …" forever.
+  const r = await run('snapshot', { setup: [{ op: 'cron', id: 'r1', schedule: '* * * * * *' }], ids: ['r1'] });
+  assert.equal(r.scheduled[0].scheduled, false, 'the scheduler must refuse it: ' + JSON.stringify(r));
+  assert.equal(r.api[0].enabled, true, 'the row is still enabled, which is the lie: ' + JSON.stringify(r.api[0]));
+  assert.equal(r.api[0].nextRunAt, null, JSON.stringify(r.api[0]));
+  assert.match(String(r.api[0].unschedulable), /once a minute/, JSON.stringify(r.api[0]));
+});
+
+test('a healthy schedule still reports a next run and no complaint', async () => {
+  // The control: the fix must not blank every card.
+  const r = await run('snapshot', { setup: [{ op: 'cron', id: 'r2', schedule: '0 8 * * *' }], ids: ['r2'] });
+  assert.equal(r.scheduled[0].scheduled, true, JSON.stringify(r));
+  assert.equal(typeof r.api[0].nextRunAt, 'number', JSON.stringify(r.api[0]));
+  assert.equal(r.api[0].unschedulable, undefined, JSON.stringify(r.api[0]));
+});
+
+test('a six-field daily schedule is accepted, not called sub-minute', async () => {
+  // `0 0 8 * * *` is 08:00 with an explicit seconds field: measured gap 86400s. The old
+  // `fields > 5` pre-check refused it with "cannot run more than once a minute".
+  const r = await run('validate', { cases: [{ schedule: '0 0 8 * * *' }] });
+  assert.equal(r.results[0].result, '0 0 8 * * *', JSON.stringify(r.results[0]));
+  assert.equal(r.results[0].error, undefined, JSON.stringify(r.results[0]));
+});
+
+test('and a six-field per-second schedule is still refused', async () => {
+  // Pairs with the case above, so dropping the field-count check cannot have opened the
+  // hole it was there to close.
+  const r = await run('validate', { cases: [{ schedule: '*/30 * * * * *' }] });
+  assert.match(String(r.results[0].error), /once a minute/, JSON.stringify(r.results[0]));
+});
+
+// ---------- the audit's MEDIUM: event:A -> event:B was half applied ----------
+
+test('changing one event trigger to another is refused, not half applied', async () => {
+  // The row's `schedule` changed while `trigger_id` still pointed at the old Composio
+  // trigger: it kept firing on A and the card described B.
+  const r = await run('call', {
+    setup: [{ op: 'event', id: 'e1' }],
+    name: 'update_routine',
+    args: { routine_id: 'e1', schedule: 'event:SLACK_NEW_MESSAGE' },
+  });
+  assert.match(String(r.value.output), /delete it and create/, JSON.stringify(r.value));
+  const after = await run('snapshot', { setup: [{ op: 'event', id: 'e1' }], ids: ['e1'] });
+  assert.equal(after.rows[0].schedule, 'event:GMAIL_NEW_GMAIL_MESSAGE', 'the stored schedule must not move: ' + JSON.stringify(after.rows[0]));
+});
+
+test('renaming or pausing an event routine is still allowed', async () => {
+  // The refusal above must be about the trigger swap only, not about event rows generally.
+  const r = await run('call', {
+    setup: [{ op: 'event', id: 'e2' }],
+    name: 'update_routine',
+    args: { routine_id: 'e2', name: 'Inbox, renamed', enabled: false },
+  });
+  assert.equal(JSON.parse(String(r.value.output)).ok, true, JSON.stringify(r.value));
+});

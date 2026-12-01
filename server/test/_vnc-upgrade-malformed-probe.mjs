@@ -126,11 +126,11 @@ cases.foreignOrigin = await raw([
   'Cookie: grokbot_session=probe-session',
 ]);
 cases.noSession = await raw(['GET /api/bots/b1/screen HTTP/1.1', ...WS_HEADERS]);
-// Not ours: the handler must return without writing, so nothing comes back at all.
-cases.unrelatedPath = await raw(
-  ['GET /not-ours HTTP/1.1', ...WS_HEADERS, 'Cookie: grokbot_session=probe-session'],
-  { destroyAfterMs: 300 },
-);
+// Not ours. This server registers the only `upgrade` listener, so a silent `return`
+// left the peer holding an unauthenticated socket for as long as it liked. No
+// `destroyAfterMs` here: the probe must observe the **server** closing it, not close it
+// itself and then call the result "untouched".
+cases.unrelatedPath = await raw(['GET /not-ours HTTP/1.1', ...WS_HEADERS, 'Cookie: grokbot_session=probe-session']);
 
 process.stdout.write('@@PROBE@@' + JSON.stringify(cases) + '\n');
 server.close();

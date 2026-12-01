@@ -699,7 +699,14 @@ api.get('/bots/:id/routines', (c) => {
 api.patch('/routines/:id', async (c) => {
   const r = db.prepare('SELECT r.* FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?').get(c.req.param('id'), c.get('user').id) as any;
   if (!r) return c.json({ error: 'not found' }, 404);
-  const { enabled } = await c.req.json<{ enabled: boolean }>();
+  // Read as `unknown` on purpose. This used to destructure `{ enabled }` straight into a
+  // truthiness test, so `{}`, `{"enabled":null}`, `{"enabled":0}` and a body that is not
+  // JSON at all all paused the routine — a silent stop of scheduled work caused by a typo.
+  const body = await c.req.json<{ enabled?: unknown }>().catch(() => ({}) as { enabled?: unknown });
+  const enabled = body?.enabled;
+  if (enabled !== true && enabled !== false) {
+    return c.json({ error: 'enabled must be true or false' }, 400);
+  }
   db.prepare('UPDATE routines SET enabled=? WHERE id=?').run(enabled ? 1 : 0, r.id);
   const next = toRoutine(db.prepare('SELECT * FROM routines WHERE id=?').get(r.id));
   enabled ? scheduleRoutine(next) : unscheduleRoutine(r.id);

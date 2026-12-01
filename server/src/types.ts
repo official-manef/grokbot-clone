@@ -165,7 +165,14 @@ export interface LiveState {
 export interface Routine {
   id: string; botId: string; name: string; prompt: string; schedule: string; timezone: string;
   enabled: boolean; nextRunAt: number | null; lastRunAt: number | null; description: string;
+  /**
+   * Present only when the row says `enabled` but the scheduler would refuse to register a
+   * job for it (a sub-minute cron stored before the floor existed, or a bad timezone).
+   * Says why, so the UI can show a dead routine instead of a countdown to nothing.
+   */
+  unschedulable?: string;
 }
+
 
 export interface Task { id: string; botId: string; title: string; state: 'working' | 'needs_input' | 'done'; note: string; updatedAt: number }
 

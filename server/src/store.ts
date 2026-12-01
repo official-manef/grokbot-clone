@@ -2,6 +2,7 @@ import { db, now } from './db.js';
 import { hub } from './lib/hub.js';
 import type { Bot, LiveState, Row, RowBody, RowKind, Routine, Task } from './types.js';
 import { Cron } from 'croner';
+import { schedulableSchedule, isEventScheduleExpr } from './lib/routine-schedule.js';
 
 // ---------- bots ----------
 
@@ -189,12 +190,24 @@ function describeEventSlug(schedule: string) {
 
 export function toRoutine(r: any): Routine {
   let nextRunAt: number | null = null;
-  try {
-    nextRunAt = r.enabled ? new Cron(r.schedule, { timezone: r.timezone, paused: true }).nextRun()?.getTime() ?? null : null;
-  } catch { /* invalid cron */ }
+  // `nextRunAt` used to be computed straight from `new Cron(...)`, which answers for any
+  // pattern croner accepts — including the sub-minute ones `scheduleRoutine` refuses to
+  // register. The card then read "enabled, next run at 09:00" for a routine with no job
+  // behind it. Ask the same predicate the scheduler asks, so "enabled" means "a job
+  // exists" and a refused schedule reports no next run at all.
+  const plan = r.enabled ? schedulableSchedule(r.schedule, r.timezone) : null;
+  if (plan?.ok) {
+    try {
+      nextRunAt = new Cron(plan.expr, { timezone: r.timezone, paused: true }).nextRun()?.getTime() ?? null;
+    } catch { /* validated above; keep null rather than throw in a read path */ }
+  }
   return {
     id: r.id, botId: r.bot_id, name: r.name, prompt: r.prompt, schedule: r.schedule, timezone: r.timezone,
-    enabled: !!r.enabled, nextRunAt, lastRunAt: r.last_run_at, description: r.schedule.startsWith('event:') ? describeEventSlug(r.schedule) : describeCron(r.schedule),
+    enabled: !!r.enabled, nextRunAt, lastRunAt: r.last_run_at,
+    description: r.schedule.startsWith('event:') ? describeEventSlug(r.schedule) : describeCron(r.schedule),
+    // Why a row that claims to be enabled has no `nextRunAt`. Absent for a healthy
+    // routine, and absent for `event:` rows, which are live only when the trigger is.
+    ...(plan && !plan.ok && !isEventScheduleExpr(r.schedule) ? { unschedulable: plan.reason } : {}),
   };
 }
 

@@ -111,6 +111,19 @@ if ((DRY)); then :; else
   # A build that produced no artifact is a restart onto nothing.
   [[ -f server/dist/index.js && -f web/dist/index.html ]] || {
     echo "  build produced no dist; refusing to restart" >&2; exit 1; }
+  # ...and an artifact that was never **rebuilt** is the same failure one step later. This
+  # check used to be `-f` only, so a build that silently produced nothing (exit 0, previous
+  # bundle still in place — which is exactly what a broken `tsc` did here once, exiting 216)
+  # restarted the service onto the old code, and step 5 still reported ok because those four
+  # curls answer 200 for the old build too. Compare against the newest build input.
+  stale=$(find web/src web/index.html web/vite.config.ts server/src \
+            -type f -newer server/dist/index.js 2>/dev/null | head -5)
+  if [[ -n "$stale" ]]; then
+    echo "  dist predates its own sources, so the build did not run:" >&2
+    printf '    %s\n' $stale >&2
+    echo "  refusing to restart onto the previous bundle" >&2
+    exit 1
+  fi
 fi
 
 say "4/5 restart $SERVICE"

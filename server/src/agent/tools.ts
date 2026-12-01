@@ -542,6 +542,14 @@ export const TOOLS: ToolDef[] = [
       if (a.schedule !== undefined && a.schedule !== cur.schedule) {
         if (isEventSchedule(next.schedule) && !isEventSchedule(cur.schedule)) return { output: 'Invalid schedule: use create_event_routine to create an event routine.' };
         if (!isEventSchedule(next.schedule) && isEventSchedule(cur.schedule)) return { output: 'Invalid schedule: this is an event routine; delete it and create a scheduled routine instead.' };
+        // event:A -> event:B used to be accepted and then only half applied: the row's
+        // `schedule` said `event:B` while `trigger_id` still pointed at A's Composio
+        // trigger, so the routine kept firing on the old event and the card described a
+        // different one. The trigger binding is created by the tool that owns that kind,
+        // so this is a delete-and-recreate, not an update.
+        if (isEventSchedule(cur.schedule) && next.schedule !== cur.schedule) {
+          return { output: 'Invalid schedule: an event routine is bound to one trigger; delete it and create the new one with create_event_routine.' };
+        }
       }
       if (!isEventSchedule(next.schedule) && (a.schedule !== undefined || a.timezone !== undefined)) {
         try { next.schedule = validateRoutineSchedule(next.schedule, next.timezone); } catch (e: any) { return { output: `Invalid schedule: ${e.message}` }; }

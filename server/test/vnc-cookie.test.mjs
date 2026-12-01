@@ -76,9 +76,28 @@ test('a foreign origin is still refused before the cookie is read', async () => 
   assert.equal(r.alive.status, 200, JSON.stringify(r.alive));
 });
 
-test('a well-formed cookie for a real session still gets past the 401 wall', async () => {
-  // Control: the fix must not turn a valid cookie into "no session".
-  const r = await hit({ cookie: 'not-a-real-session' });
+test('a well-formed cookie for a real session crosses the 401 wall', async () => {
+  // The old version of this case sent `not-a-real-session` and expected 401 — the same
+  // answer as sending no cookie at all — so it asserted the opposite of its own name and
+  // could not fail if the fix had broken every valid cookie. It now seeds a real session
+  // row and requires the upgrade to be *accepted* (101), past auth.
+  const r = await hit({ cookie: 'probe-real-session', session: true });
+  assert.equal(r.upgradeStatus, 101, JSON.stringify(r));
+  assert.equal(r.alive.status, 200, JSON.stringify(r.alive));
+});
+
+test('an unknown token is still 401, so the control above is not passing on a blanket allow', async () => {
+  // Pairs with the case above: same shape, no session row behind the token. If the
+  // previous test could pass by accepting anything, this one would too.
+  const r = await hit({ cookie: 'probe-real-session' });
+  assert.equal(r.upgradeStatus, 401, JSON.stringify(r));
+  assert.equal(r.alive.status, 200, JSON.stringify(r.alive));
+});
+
+test('a real session for a bot it does not own is still 401, not 101', async () => {
+  // The 101 above would also be reached if the handler skipped the ownership query. This
+  // is the same seeded session aimed at a bot id that exists in no row.
+  const r = await hit({ cookie: 'probe-real-session', session: true, bot: 'someone-elses-bot' });
   assert.equal(r.upgradeStatus, 401, JSON.stringify(r));
   assert.equal(r.alive.status, 200, JSON.stringify(r.alive));
 });
