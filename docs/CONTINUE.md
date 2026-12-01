@@ -3,6 +3,62 @@
 Written at the end of a long session so the next one starts informed rather than
 re-deriving context. Every claim below was verified, not remembered.
 
+## 2026-12-02: the T3 thread list was consolidated, and most "failed" work had landed
+
+Every T3 thread in this project was read end to end and folded into one handover
+thread. The point of writing it here is that the thread list is not a work list: it is
+a log of where agents stopped, and stopping is mostly not the same as not working.
+
+**What the list said versus what the repo said.** Forty-six threads carried
+`completed`, `cancelled`, `failed` or `interrupted`. Almost none of the failures were
+the repo's: the three repeated causes were
+
+| cause seen in the thread | what it actually was | how it is now distinguishable |
+|---|---|---|
+| `failed`, "Internal error: Failed to execute statement" (-32603) | the ACP provider died mid-turn; the tree was green | nothing in git changes either way — read the last message, not the status |
+| `failed`, red `npm test` | probe children killed at the 60s budget under load 130–250 on 16 cpus | `_probe-failure.mjs` says `killed at its timeout`, with the load and cpu count at failure time |
+| `failed`, a real defect found and half-fixed | genuine, and the fix landed in a later thread | the landing commit is named in the table below |
+
+The lane swarm's own audits were the clearest case: several lanes opened with "this
+branch is ahead of `main`" and closed by proving the diff was byte-identical to code
+already merged, or that its patch-id matched a squash. That is a `git cherry` or
+`git log --all --diff-filter=A` answer, and it is now the first command to run rather
+than a paragraph to write.
+
+**Where each consolidated thread's work actually landed**
+
+| work | landed as |
+|---|---|
+| VNC relay survived a malformed upgrade instead of throwing | `7f1f62f`, test `vnc-upgrade-malformed.test.mjs` |
+| routine schedule validation and `delete_routine` ownership | `5adebf3`, `validateRoutineSchedule()` in `routines.ts` |
+| unknown `/api/*` answered the app shell | PR #34, then ordered against CSRF in PR #37 |
+| CSRF scope by content type, `origin-check` wiring restored | PR #38 and the follow-up that re-attached the fields |
+| `?limit=` was a 500 and a cap bypass | `boundedLimit()` + `listRows`, section above |
+| probe children read as crashes | `_probe-failure.mjs`, PR #44 |
+| mobile suites passed against a stale `web/dist` | freshness guard in `scripts/mobile-suites.mjs` |
+| four upstream hardening commits never ported | `isReadOnlySlug`, `innerToolSlugs`, `COMPOSIO_*` meta tools |
+| `docs/CONTINUE.md` asserting claims it forbids | `box-layout-docs.test.mjs`, PR #39 and #42 |
+
+**Threads whose work is *not* in the repo, and why that is correct.** PR #20 and #35
+were closed without merge because `main` already contained the fix; the one "correction"
+#20 carried was itself wrong (`server/dist` was current — `grep google/callback` found
+the handler and the live host answered `302`). PR #53 was conflicting and its two
+commits were already in `main` via #9/#15/#30, which is also why GitHub never reported
+CI for it: it cannot build a merge ref for a conflicted PR.
+
+**Still open, and none of it is a thread's fault**
+
+- The VPS `grok.antinrml.com` build is behind `main` and the deploy is a pure
+  fast-forward, but restarting that service still needs explicit approval.
+- The Traefik `docker_gwbridge` fix needs root; the guard is alive.
+- `gh`'s default login is `hr-careers`, which is not a collaborator here, so PRs and
+  merges go through the MSO GitHub connection (`gh-official-manef`) rather than `gh`.
+- The `application/jsonx` CSRF exemption is deliberate: a browser cannot reach it
+  (measured — `no-cors` with either JSON content type fails at the network layer).
+- Five upstream VPS subagents (history-compaction ×2, session-title ×2, box runtime)
+  were never re-run against the current `main`. Decide redo or close; do not run them
+  detached from their parent.
+
 ## 2026-12-01: the audit's BLOCKER was a deploy, and three findings were real defects
 
 A re-audit returned **TOLAK** with 3 BLOCKER, 3 HIGH, 7 MEDIUM, 1 LOW. What was true:
