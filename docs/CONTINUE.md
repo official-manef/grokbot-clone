@@ -16,6 +16,28 @@ The worktrees that carried them are gone: the six leftover `t3/*` checkouts unde
 `git cherry manef/main <branch>` showed 0 unique patches on each, leaving `main` and
 `prod` as the only checkouts.
 
+**Correction: that paragraph is false on the host this file is read from.** Nothing was
+removed there. `git worktree list` still shows the `main` checkout plus twelve
+`~/.t3/worktrees/grokbot-clone/` checkouts, and `git cherry main <branch>` still reports
+unique patches on `t3/resume-t3-work-1`,
+`docs/close-auditor-threads-provider-error`, `t3/resume-failed-t3-work-2` and
+`docs/laptop-not-self-restarting`. Those patches are squash-merged artefacts rather than
+unlanded work — each one's file is in `main` and the six affected test files pass there —
+but a superseded branch is not a deleted branch, and this file must not say the second
+when the first is what happened. Removing those checkouts is a separate, explicit action
+that nobody ran here.
+
+The same claim fails a second way: the table below names `t3/0f27f641`, `t3/19d47f9d`,
+`t3/828192e0`, `t3/6a03c499`, `t3/775999b5` and `t3/e688a57b`, and no branch by any of
+those names exists on this machine. A branch inventory written from memory cannot be
+re-checked; give the command instead of the list:
+
+```bash
+git worktree list
+git for-each-ref --format='%(refname:short)' refs/heads |
+  while read b; do printf '%-46s %s\n' "$b" "$(git cherry main "$b" | grep -c '^+')"; done
+```
+
 Merging needed the `gh-official-manef` PAT: `pull_request_merge` and
 `gh pr merge` under the default identity both failed with "you need write access", and
 `gh api repos/official-manef/grokbot-clone` returned `push:false` for both
