@@ -45,13 +45,10 @@ of branch names cannot be re-checked on the next host.
 | ref | relation to `manef/main` | what it means |
 |---|---|---|
 | `main` | current | the line all of the above landed on |
-| `prod` | `git branch -a --list '*prod*'` | on the VPS, not here; this checkout has no `prod` branch, so `git rev-list prod...main` fails with `unknown revision` |
+| the deploy ref | `git branch -a --list '*prod*'` | present only where a `prod` worktree exists; ask the host, and `git rev-list --left-right --count prod...main` answers when it does |
 | `feat/mso-runtime` | `git cherry main origin/feat/mso-runtime` | the only remote branch with real unmerged code (WorkOS AuthKit, rate limiter, daily quota, MSO desktop backend); pre-Hermes design, untouched on purpose |
 | every other branch | `git cherry main <branch>` | see the note above; the count is per host and per branch, not a number to copy |
 
-`git cherry manef/main <branch>` is what produced the unique-patch column above, and it is
-the only one of the two numbers that means anything: squash merges rewrite SHAs, so
-`rev-list --count` keeps reporting "ahead" for work already in the tree.
 
 **Deploy state, measured against the hosts instead of remembered.** The paragraph that
 used to sit here said `grok.antinrml.com` ran a build from before these fixes and that the
