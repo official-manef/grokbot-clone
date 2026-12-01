@@ -11,10 +11,23 @@ squash `b6c7254` (the two claim corrections). All three were docs only. `main` n
 carries the handoff, and nothing about the two deployed hosts changed, because a doc
 commit deploys nothing. **No open PR remains in this repository.**
 
-The worktrees that carried them are gone: the six leftover `t3/*` checkouts under
-`~/.t3/worktrees/grokbot-clone/` and their branches were removed after
-`git cherry manef/main <branch>` showed 0 unique patches on each, leaving `main` and
-`prod` as the only checkouts.
+The cleanup of the leftover checkouts is **not** a repo fact and this file must not state
+it as one. It differs per host — the machine that wrote #63 removed its six
+`t3/*` worktrees and their branches, while another checkout still had twelve
+`~/.t3/worktrees/grokbot-clone/` entries and its own `t3/*` branch set. Read the host, do
+not read this paragraph:
+
+```bash
+git worktree list
+git for-each-ref --format='%(refname:short)' refs/heads |
+  while read b; do printf '%-46s %s\n' "$b" "$(git cherry main "$b" | grep -c '^+')"; done
+```
+
+`git cherry main <branch>`'s `+` count is the only column that means anything: a squash
+merge rewrites the SHA, so `rev-list --count` keeps reporting "ahead" for work already in
+the tree. Branches it still flags are artefacts of that, and the check is to look the file
+up in `main` rather than the commit. No branch inventory is written here, because a list
+of branch names cannot be re-checked on the next host.
 
 Merging needed the `gh-official-manef` PAT: `pull_request_merge` and
 `gh pr merge` under the default identity both failed with "you need write access", and
@@ -27,17 +40,14 @@ identities, not a CI difference — `check` was SUCCESS on both heads before the
 
 | ref | relation to `manef/main` | what it means |
 |---|---|---|
-| `main` | `9b67be3` | current |
-| `prod` | behind by the two doc commits only (was equal at `a23a408`) | the deploy target has no code difference from `main` |
-| `t3/0f27f641`, `t3/19d47f9d`, `t3/828192e0` | 0 unique patches, at `cb1a1c8` | already in `main`; the checkout is a leftover |
-| `t3/6a03c499`, `t3/775999b5`, `t3/e688a57b` | 0 unique patches, at `45621d3` | already in `main`; the checkout is a leftover |
+| `main` | current | the line all of the above landed on |
+| `prod` | `git rev-list --left-right --count prod...main` | the deploy target; equal to `main` at the time of writing, and the deploy is still a separate action |
 | `feat/mso-runtime` | 8 unique patches | the only remote branch with real unmerged code; pre-Hermes design, untouched on purpose |
+| every other branch | `git cherry main <branch>` | see the note above; the count is per host and per branch, not a number to copy |
 
-`git cherry manef/main <branch>` is what produced the unique-patch column, and it is the
-only one of the two numbers that means anything: squash merges rewrite SHAs, so
-`rev-list --count` keeps reporting "ahead" for work already in the tree. The six local
-`t3/*` branches all answer `0`, so removing their worktrees under
-`~/.t3/worktrees/grokbot-clone/` loses nothing.
+`git cherry manef/main <branch>` is what produced the unique-patch column above, and it is
+the only one of the two numbers that means anything: squash merges rewrite SHAs, so
+`rev-list --count` keeps reporting "ahead" for work already in the tree.
 
 **Still not done, unchanged by merging docs.** `grok.antinrml.com` runs a build from
 before these fixes and deploying it is a fast-forward that needs approval to restart;
