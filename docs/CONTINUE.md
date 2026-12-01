@@ -3,6 +3,57 @@
 Written at the end of a long session so the next one starts informed rather than
 re-deriving context. Every claim below was verified, not remembered.
 
+## 2026-12-02 (later): merged the handoff PR, triaged every branch, and what is left
+
+The handoff section below landed as **PR #60**, squash `fbfacf9`, checks green
+(`check` = typecheck + test + build + mobile suites). That is docs only: it changed
+nothing about what is deployed.
+
+**The branch list, measured, not remembered.** Every local and remote branch was compared
+to `main`, but `git cherry origin/main <branch>` is the only answer that separates "ahead
+of main" from "still unmerged": a squash-merged commit keeps a different SHA, so
+`rev-list --count` reports work that is already in the tree. For every local branch with
+a real `+` patch, the artifact was then looked up in `main` by file rather than by commit,
+and every one of them was already there:
+
+| branch said ahead | the artifact, in `main` |
+|---|---|
+| `ci/dist-freshness` | `scripts/dist-freshness.mjs` exists, `mobile-suites.mjs` imports `newerThanDist` |
+| `ci/test-concurrency-2` | `package.json` test script is `--test-concurrency=2` |
+| `docs/close-auditor-threads-provider-error` | `box-layout-docs.test.mjs` carries `inFence` |
+| `t3/resume-t3-work-1` | `approvals-policy`, `vnc-origin`, `connect-resume` tests all present |
+| `t3/resume-failed-t3-work-2` | `app.all('/api/*')` 404 lives in `app.ts:107`, which is the composition `index.ts` serves |
+| `docs/laptop-not-self-restarting` | `csrf-scope-boundary.test.mjs` present |
+| `backup/pre-rebase-53` | `web/app-ready.mjs` waits on `.chat__pill`/`.signin` |
+| `lane-backup-t3-resume` | its doc text was corrected again below; the section it rewrote says two deployments |
+
+Ran those six test files against `main` to confirm the artifacts are live, not just
+present: 37 pass, 0 fail. So the local `ahead=` numbers are a squash artifact, and the
+branches are safe to delete once their worktrees go; nothing in them is unreleased work.
+
+**Remote branches do carry real unmerged patches**, and they are not this session's
+to land:
+
+- `feat/mso-runtime` (8 patches, 48 files, +4303) — WorkOS AuthKit, sign-in audience
+  classification, rate limiter, daily quota, MSO desktop backend. This is the
+  pre-Hermes architecture the section below says not to rebase. Untouched.
+- `t3/correct-handoff-two-deployments` and `docs/csrf-scope-boundary` — both rewritten
+  by later sections of this file; their content is historical, not pending.
+- `ci/dist-freshness` — same artifact as the local branch above, already in `main`.
+
+**What is done and what is not, as of this commit**
+
+Done: the CSRF scope, the `/api/*` 404, `?limit` bounding, routine schedule validation
+and `delete_routine` ownership, the VNC malformed-upgrade and socket-origin refusals,
+probe-failure reporting, the dist-freshness gate, the docs guards, and the handoff
+itself. All of it is on `main` with a test that fails without it.
+
+Not done, and the reason each is waiting: the VPS `grok.antinrml.com` build is still
+behind `main` (deploy is a fast-forward; restarting the service needs approval), the
+Traefik `docker_gwbridge` fix needs root, `gh`'s default login here is `hr-careers` and
+is not a collaborator so PRs go through the MSO connection, and no service has been
+restarted since those fixes merged — `main` being green says nothing about the two hosts.
+
 ## 2026-12-02: the T3 thread list was consolidated, and most "failed" work had landed
 
 Every T3 thread in this project was read end to end and folded into one handover
