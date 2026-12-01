@@ -40,7 +40,8 @@ the tree. Branches it still flags are artefacts of that, and the check is to loo
 up in `main` rather than the commit. No branch inventory is written here, because a list
 of branch names cannot be re-checked on the next host.
 
-**Branch state measured on this host after the merge.**
+**Branch state, read from whichever host is asking.** The rows below are commands, not
+values, because this file is read on more than one machine.
 
 | ref | relation to `manef/main` | what it means |
 |---|---|---|
