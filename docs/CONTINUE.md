@@ -40,24 +40,38 @@ the tree. Branches it still flags are artefacts of that, and the check is to loo
 up in `main` rather than the commit. No branch inventory is written here, because a list
 of branch names cannot be re-checked on the next host.
 
-**Branch state measured on this host after the merge.**
+**Branch state, read rather than tabulated.** The rest of the answer is the command above,
+run on whichever host is asking.
 
-| ref | relation to `manef/main` | what it means |
+| ref | how to read it | what it means |
 |---|---|---|
-| `main` | current | the line all of the above landed on |
-| `prod` | `git rev-list --left-right --count prod...main` | the deploy target; equal to `main` at the time of writing, and the deploy is still a separate action |
-| `feat/mso-runtime` | `git cherry main feat/mso-runtime` | the only remote branch with real unmerged code (WorkOS AuthKit, rate limiter, daily quota, MSO desktop backend); pre-Hermes design, untouched on purpose |
-| every other branch | `git cherry main <branch>` | see the note above; the count is per host and per branch, not a number to copy |
+| `main` | `git log --oneline -1` | the line all of the above landed on |
+| the deploy ref | `git branch -a --list '*prod*'` | it exists only where a `prod` worktree does, so ask the host; `main` is what ships |
+| `feat/mso-runtime` | `git cherry main origin/feat/mso-runtime` | the only remote branch with real unmerged code (WorkOS AuthKit, rate limiter, daily quota, MSO desktop backend); pre-Hermes design, untouched on purpose |
+| every other branch | `git cherry main <branch>` | per host, per branch; a `+` count is an artefact of squash merges, not a number to copy |
 
-`git cherry manef/main <branch>` is what produced the unique-patch column above, and it is
-the only one of the two numbers that means anything: squash merges rewrite SHAs, so
-`rev-list --count` keeps reporting "ahead" for work already in the tree.
+**Deploy state, measured against both hosts.** The paragraph that used to sit here claimed
+`grok.antinrml.com` ran a pre-fix build and the laptop's `server/dist` was a half-deploy.
+Both claims are contradicted by probing the hosts:
 
-**Still not done, unchanged by merging docs.** `grok.antinrml.com` runs a build from
-before these fixes and deploying it is a fast-forward that needs approval to restart;
-the laptop's `server/dist` is the half-deploy described further down; the Traefik
-`docker_gwbridge` fix needs root. Green `main` is a statement about the tree, not about
-either host.
+```
+$ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://grok.antinrml.com/api/auth/google/callback
+404 application/json
+$ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://grok.antinrml.com/api/definitely-not-a-route
+401 application/json
+$ curl -s 'https://grok.antinrml.com/api/apps/callback?slug=<img%20src=x%20onerror=alert(1)>' | grep -c '<img'
+0
+```
+
+`404 application/json` on `/api/auth/google/callback` **is** the #34 fix: before it, that
+path fell through to the SPA shell as `200 text/html`. Both hosts serve the same bundle
+(`grep -o 'assets/index-[A-Za-z0-9_-]*\.js'` on the served HTML), and the local
+`server/dist/index.js` is newer than every file under `server/src`, so it is not the
+half-deploy the old text described either.
+
+What genuinely remains is not a deploy: the Traefik `docker_gwbridge` fix needs root, and
+the `application/jsonx` CSRF exemption is deliberate. Read the hosts with the three
+commands above; do not read this paragraph.
 
 ## 2026-12-02 (later): merged the handoff PR, triaged every branch, and what is left
 
