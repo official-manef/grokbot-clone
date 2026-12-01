@@ -3,6 +3,61 @@
 Written at the end of a long session so the next one starts informed rather than
 re-deriving context. Every claim below was verified, not remembered.
 
+## 2026-12-02: branch, PR and worktree state, measured
+
+`main` is `a23a408`, and `manef/main` is the same commit: `git rev-list --left-right
+--count main...manef/main` → `0 0`. Everything merged is merged there; nothing is
+waiting on a branch.
+
+| ref | head | ahead of `manef/main` | disposition |
+|---|---|---|---|
+| `main` | `a23a408` | 0 | current |
+| `prod` | `a23a408` | 0 | identical to `main`; VPS deploy still a separate approval |
+| `t3/0f27f641`, `t3/19d47f9d`, `t3/828192e0` | `cb1a1c8` | 0 | already in `manef/main`; worktrees are leftovers |
+| `t3/6a03c499`, `t3/775999b5`, `t3/e688a57b` | `45621d3` | 0 | already in `manef/main`; worktrees are leftovers |
+| `origin/main` (nickvasilescu fork) | — | n/a | `git rev-list --left-right --count main...origin/main` is the measurement; it is the upstream fork, not this repo's line |
+
+Every remaining `t3/*` branch answers `0` to `git rev-list --count manef/main..<ref>`,
+so none carries unmerged work; `git cherry` finds no unique patch on any of them. Their
+worktrees under `~/.t3/worktrees/grokbot-clone/` are outside the
+`projects/<repo>/.worktrees/` layout rule and can be removed with `git worktree remove`
+once nobody needs the checkout. `git branch -vv` is the live list; do not trust a count
+written here.
+
+**PRs.** One PR is open against `manef`: #60, docs only, `MERGEABLE`/`CLEAN`, CI `check`
+SUCCESS on `003cdeb`. The eight open PRs the PR tool reports are on
+`nickvasilescu/orgo-teammates`, a different repository — the tool resolved this thread's
+PR list against `origin` rather than `manef`, so they are not this project's open work.
+
+**#60 cannot be merged from this machine, and that is a permission fact, not a CI
+failure.** Measured:
+
+```
+$ gh api repos/official-manef/grokbot-clone --jq .permissions
+{"admin":false,"maintain":false,"pull":true,"push":false,"triage":false}
+
+$ gh pr merge 60 --repo official-manef/grokbot-clone --squash
+GraphQL: rahmanef63 does not have the correct permissions to execute `MergePullRequest`
+
+$ git push --dry-run manef HEAD:refs/heads/main
+remote: Permission to official-manef/grokbot-clone.git denied to rahmanef63.  (403)
+```
+
+Both hosted GitHub connections (`rahmanef63`, `dev-antinrml`) resolve to `pull:true`,
+`push:false`; `dev-antinrml` is identical through its MSO-stored token. The earlier
+attempts that succeeded used the `gh-official-manef` MSO connection, which is not
+present on this host (`mso integrations connections` lists only `dev-antinrml` for
+GitHub). So the merge needs that identity: either the `official-manef` login runs the
+merge, or a write collaborator/invite is granted. Nothing else blocks it — the branch is
+one doc commit on top of `a23a408` and fast-forwards.
+
+**A note on the count below.** It was measured from the machine that wrote this section,
+over its whole thread history. Re-enumerating from this host (`t3_thread_list` with
+`includeSubagents`, all pages) found a different total, because thread lists are per-host
+state, not repo state. Both readings support the same conclusion — the failures were
+stops, not regressions — but the number is machine-local and must not be quoted as a
+property of the repo. Count with the tool.
+
 ## 2026-12-02: the T3 thread list was consolidated, and most "failed" work had landed
 
 Every T3 thread in this project was read end to end and folded into one handover
@@ -42,9 +97,10 @@ than a paragraph to write.
 **Threads whose work is *not* in the repo, and why that is correct.** PR #20 and #35
 were closed without merge because `main` already contained the fix; the one "correction"
 #20 carried was itself wrong (`server/dist` was current — `grep google/callback` found
-the handler and the live host answered `302`). PR #53 was conflicting and its two
-commits were already in `main` via #9/#15/#30, which is also why GitHub never reported
-CI for it: it cannot build a merge ref for a conflicted PR.
+the handler and the live host answered `302`). PR #53 is not in that group and an earlier
+draft of this section put it there: `gh pr view 53` says `MERGED`, squash
+`6ff2dfb6` on 2026-11-29T21:23Z, and it is the commit that added
+`node scripts/mobile-suites.mjs` to CI.
 
 **Still open, and none of it is a thread's fault**
 
