@@ -45,19 +45,34 @@ of branch names cannot be re-checked on the next host.
 | ref | relation to `manef/main` | what it means |
 |---|---|---|
 | `main` | current | the line all of the above landed on |
-| `prod` | `git rev-list --left-right --count prod...main` | the deploy target; equal to `main` at the time of writing, and the deploy is still a separate action |
-| `feat/mso-runtime` | `git cherry main feat/mso-runtime` | the only remote branch with real unmerged code (WorkOS AuthKit, rate limiter, daily quota, MSO desktop backend); pre-Hermes design, untouched on purpose |
+| `prod` | `git branch -a --list '*prod*'` | on the VPS, not here; this checkout has no `prod` branch, so `git rev-list prod...main` fails with `unknown revision` |
+| `feat/mso-runtime` | `git cherry main origin/feat/mso-runtime` | the only remote branch with real unmerged code (WorkOS AuthKit, rate limiter, daily quota, MSO desktop backend); pre-Hermes design, untouched on purpose |
 | every other branch | `git cherry main <branch>` | see the note above; the count is per host and per branch, not a number to copy |
 
 `git cherry manef/main <branch>` is what produced the unique-patch column above, and it is
 the only one of the two numbers that means anything: squash merges rewrite SHAs, so
 `rev-list --count` keeps reporting "ahead" for work already in the tree.
 
-**Still not done, unchanged by merging docs.** `grok.antinrml.com` runs a build from
-before these fixes and deploying it is a fast-forward that needs approval to restart;
-the laptop's `server/dist` is the half-deploy described further down; the Traefik
-`docker_gwbridge` fix needs root. Green `main` is a statement about the tree, not about
-either host.
+**Deploy state, measured against the hosts instead of remembered.** The paragraph that
+used to sit here said `grok.antinrml.com` ran a build from before these fixes and that the
+laptop's `server/dist` was a half-deploy. Both are false when probed:
+
+```
+$ curl -s -o /dev/null -w '%{http_code}\n' https://grok.antinrml.com/api/auth/google/callback  # 404
+$ curl -s https://grok.antinrml.com/api/auth/google/callback                                   # {"error":"not found"}
+$ curl -s 'https://…/api/apps/callback?slug=<img src=x onerror=alert(1)>' | grep -c '<img'       # 0
+```
+
+`404 application/json` on `/api/auth/google/callback` **is** the #34 fix: before it, that
+path fell through to the SPA shell as `200 text/html`. The laptop host answers the same,
+both serve a bundle carrying #59 (the `Back to bots` selector, introduced by that commit
+and by nothing before it), the XSS probe matches nothing, and `server/dist` is newer than
+every file under `server/src` and contains `boundedLimit`.
+
+What genuinely remains: the Traefik `docker_gwbridge` fix needs root, and the
+`application/jsonx` CSRF exemption is deliberate. A green `main` is still a statement about
+the tree and not about either host — but the hosts were read, not assumed, and they are
+serving the fixed code.
 
 ## 2026-12-02 (later): merged the handoff PR, triaged every branch, and what is left
 
